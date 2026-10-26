@@ -1,0 +1,161 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rep_breath/main.dart';
+import 'package:rep_breath/workout.dart';
+
+class FakeWorkout extends WorkoutPlatform {
+  @override
+  final ValueNotifier<WorkoutState> state = ValueNotifier(const WorkoutState());
+  WorkoutSettings saved = const WorkoutSettings();
+  final calls = <String>[];
+  bool failStart = false;
+  @override
+  Future<WorkoutSettings> loadSettings() async => saved;
+  @override
+  Future<void> saveSettings(WorkoutSettings settings) async => saved = settings;
+  @override
+  Future<void> start(WorkoutSettings settings, {bool preview = false}) async {
+    calls.add(preview ? 'preview' : 'start');
+    if (failStart) throw Exception('audio unavailable');
+    state.value = WorkoutState(status: WorkoutStatus.running, preview: preview);
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    state.value = const WorkoutState(status: WorkoutStatus.paused);
+  }
+
+  @override
+  Future<void> resume() async {
+    calls.add('resume');
+    state.value = const WorkoutState(status: WorkoutStatus.preparing);
+  }
+
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    state.value = const WorkoutState();
+  }
+}
+
+Future<void> tapVisible(WidgetTester tester, String text) async {
+  final finder = find.text(text);
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'preview, start, interruption, resume and stop preserve settings',
+    (tester) async {
+      final platform = FakeWorkout();
+      await tester.pumpWidget(RepBreathApp(platform: platform));
+      await tester.pumpAndSettle();
+      await tapVisible(tester, '이완 먼저');
+      expect(platform.saved.contractionFirst, isFalse);
+      await tapVisible(tester, '한 번 미리 듣기');
+      expect(find.text('미리 듣기 정지'), findsOneWidget);
+      expect(find.text('운동 시작'), findsOneWidget);
+      await tapVisible(tester, '운동 시작');
+      expect(platform.calls, ['stop', 'preview', 'stop', 'start']);
+      expect(find.text('일시정지'), findsOneWidget);
+      expect(find.text('운동 시작'), findsNothing);
+      // Simulate a phone call or headphone disconnection from the native engine.
+      platform.state.value = const WorkoutState(status: WorkoutStatus.paused);
+      await tester.pumpAndSettle();
+      await tapVisible(tester, '재개');
+      expect(platform.calls.last, 'resume');
+      await tapVisible(tester, '정지');
+      expect(find.text('운동 시작'), findsOneWidget);
+      expect(platform.saved.contractionFirst, isFalse);
+      expect(find.text('결과'), findsNothing);
+    },
+  );
+
+  testWidgets('shows native count and phase, including counts above ten', (
+    tester,
+  ) async {
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    await tapVisible(tester, '운동 시작');
+    platform.state.value = const WorkoutState(
+      status: WorkoutStatus.preparing,
+      remaining: 2,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('초 후 시작'), findsOneWidget);
+    platform.state.value = const WorkoutState(
+      status: WorkoutStatus.running,
+      count: 12,
+      phase: 'contraction',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('수축 · 내쉬기'), findsOneWidget);
+    platform.state.value = const WorkoutState(
+      status: WorkoutStatus.running,
+      count: 12,
+      phase: 'release',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('이완 · 들이쉬기'), findsOneWidget);
+    platform.state.value = const WorkoutState(
+      status: WorkoutStatus.paused,
+      count: 12,
+      phase: 'release',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('운동 멈춤'), findsOneWidget);
+    expect(find.text('재개'), findsOneWidget);
+  });
+
+  testWidgets('audio failure returns to setup and allows a retry', (
+    tester,
+  ) async {
+    final platform = FakeWorkout()..failStart = true;
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    await tapVisible(tester, '운동 시작');
+    expect(find.textContaining('다시 시도'), findsOneWidget);
+    platform.failStart = false;
+    await tapVisible(tester, '운동 시작');
+    expect(find.text('일시정지'), findsOneWidget);
+  });
+
+  testWidgets('system back stops the workout before returning to setup', (
+    tester,
+  ) async {
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    await tapVisible(tester, '운동 시작');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(platform.calls.last, 'stop');
+    expect(find.text('운동 시작'), findsOneWidget);
+  });
+
+  testWidgets(
+    'small screen with large text can scroll to start without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(RepBreathApp(platform: FakeWorkout()));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tapVisible(tester, '운동 시작');
+      expect(find.text('일시정지'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
