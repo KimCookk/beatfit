@@ -141,6 +141,26 @@ void main() {
     expect(find.text('재개'), findsOneWidget);
   });
 
+  testWidgets('contraction stepper advances in 0.5 second increments', (
+    tester,
+  ) async {
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    // Default contractionHalf = 2 → "1 초" (no trailing .0).
+    expect(find.text('1 초'), findsOneWidget);
+    expect(find.text('1.0 초'), findsNothing);
+    final plus = find.byTooltip('수축시간 시간 늘리기');
+    await tester.ensureVisible(plus);
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    expect(find.text('1.5 초'), findsOneWidget);
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    expect(find.text('2 초'), findsOneWidget);
+    expect(find.text('2.0 초'), findsNothing);
+  });
+
   testWidgets('audio failure returns to setup and allows a retry', (
     tester,
   ) async {

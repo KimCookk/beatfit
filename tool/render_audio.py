@@ -63,23 +63,30 @@ def write(name, samples):
         output.writeframes(pcm.tobytes())
 
 
-def phase(name, seconds, breath, beat, every_second):
+def phase(name, half, breath, beat, every_second):
+    seconds = half / 2.0
     original = decode(SOURCE / breath)
     ratio = (len(original) / RATE) / seconds
     fitted = normalize(decode(SOURCE / breath, tempo_filter(ratio)), 0.16)
-    result = [0.0] * (seconds * RATE)
-    for i, value in enumerate(fitted[:len(result)]):
+    total = round(seconds * RATE)                  # 0.5배수 → 항상 정수
+    result = [0.0] * total
+    for i, value in enumerate(fitted[:total]):
         # Fade boundaries to prevent clicks when a clip is padded or trimmed.
-        fade = min(1.0, i / (RATE * 0.01), (len(result) - 1 - i) / (RATE * 0.01))
+        fade = min(1.0, i / (RATE * 0.01), (total - 1 - i) / (RATE * 0.01))
         result[i] = value * max(0, fade)
     rhythm = normalize(decode(SOURCE / beat), 0.65)
-    for second in range(seconds if every_second else 1):
+    # 매초 비트: 정수 길이는 종전과 동일(0..n-1), 반초 꼬리만 신규.
+    beats = int(math.ceil(seconds)) if every_second else 1
+    for second in range(beats):
         offset = second * RATE
+        if offset >= total:
+            break
         for i, value in enumerate(rhythm[:RATE]):
-            result[offset + i] += value
-    assert len(result) == seconds * RATE
+            if offset + i < total:
+                result[offset + i] += value
+    assert len(result) == total
     assert all(math.isfinite(value) and abs(value) <= 1 for value in result)
-    write(f"{name}_{seconds}.wav", result)
+    write(f"{name}_{half}.wav", result)            # 반초 파일명
 
 
 def main():
@@ -89,17 +96,17 @@ def main():
     if not shutil.which("ffmpeg"):
         raise SystemExit("Install ffmpeg to regenerate audio assets.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    for seconds in range(1, 6):
-        phase("contraction", seconds, "exhale.mp3", "contraction_beat.mp3", not args.phase_start_only)
-    for seconds in range(1, 9):
-        phase("release", seconds, "inhale.mp3", "release_beat.mp3", not args.phase_start_only)
+    for half in range(2, 11):   # 수축 1.0~5.0초, 0.5 단위 → 반초 2..10 (9개)
+        phase("contraction", half, "exhale.mp3", "contraction_beat.mp3", not args.phase_start_only)
+    for half in range(2, 17):   # 이완 1.0~8.0초 → 반초 2..16 (15개)
+        phase("release", half, "inhale.mp3", "release_beat.mp3", not args.phase_start_only)
     for name, source in [("preparation_tick", "contraction_beat.mp3"),
                          ("preparation_start", "release_beat.mp3")]:
         beat = normalize(decode(SOURCE / source), 0.65)
         # The final second contains only the start cue, never tick + start.
         write(f"{name}.wav", beat[:RATE] + [0.0] * max(0, RATE - len(beat)))
     write("start_gap.wav", [0.0] * RATE)
-    print("Rendered 16 mono PCM cues at 44,100 Hz; each phase has an exact whole-second duration.")
+    print("Rendered 27 mono PCM cues at 44,100 Hz; contraction/release use 0.5s (half-second) resolution.")
 
 
 if __name__ == "__main__":

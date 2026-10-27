@@ -9,10 +9,13 @@ void main() {
       'release': 0,
       'contractionFirst': false,
     });
-    expect(settings.preparation, 0);
-    expect(settings.contraction, 5);
-    expect(settings.release, 1);
-    expect(settings.contractionFirst, isFalse);
+    expect(
+      settings.contractionHalf,
+      10,
+    ); // 100 → clamp contractionHalfMax(10) = 5.0초
+    expect(settings.releaseHalf, 2); // 0 → clamp releaseHalfMin(2) = 1.0초
+    expect(settings.preparation, 0); // -10 → clamp 0 (불변)
+    expect(settings.contractionFirst, isFalse); // 불변
     expect(WorkoutSettings.fromMap(settings.toMap()).toMap(), settings.toMap());
   });
 
@@ -20,8 +23,8 @@ void main() {
     final settings = WorkoutSettings.fromMap({});
     expect(settings.toMap(), {
       'preparation': 5,
-      'contraction': 1,
-      'release': 3,
+      'contraction': 2, // 반초 = 1.0초 (구 1)
+      'release': 6, // 반초 = 3.0초 (구 3)
       'contractionFirst': true,
     });
   });

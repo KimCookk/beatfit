@@ -54,25 +54,29 @@ class RepSettingsScreen extends StatelessWidget {
                   min: 0,
                   max: 30,
                   enabled: !busy,
+                  format: (t) => '$t 초',
                   onChange: (v) => onChange(settings.copyWith(preparation: v)),
                 ),
                 _TimeSetting(
                   label: '수축시간',
                   hint: '힘을 주는 구간',
-                  value: settings.contraction,
-                  min: 1,
-                  max: 5,
+                  value: settings.contractionHalf,
+                  min: 2,
+                  max: 10,
                   enabled: !busy,
-                  onChange: (v) => onChange(settings.copyWith(contraction: v)),
+                  format: _formatHalf,
+                  onChange: (v) =>
+                      onChange(settings.copyWith(contractionHalf: v)),
                 ),
                 _TimeSetting(
                   label: '이완시간',
                   hint: '힘을 푸는 구간',
-                  value: settings.release,
-                  min: 1,
-                  max: 8,
+                  value: settings.releaseHalf,
+                  min: 2,
+                  max: 16,
                   enabled: !busy,
-                  onChange: (v) => onChange(settings.copyWith(release: v)),
+                  format: _formatHalf,
+                  onChange: (v) => onChange(settings.copyWith(releaseHalf: v)),
                 ),
                 const SizedBox(height: 30),
                 const Text(
@@ -188,6 +192,14 @@ class RepSettingsScreen extends StatelessWidget {
   );
 }
 
+String _formatHalf(int halfTicks) {
+  final seconds = halfTicks / 2; // 정수 또는 x.5
+  final text = seconds == seconds.roundToDouble()
+      ? seconds.toStringAsFixed(0) // "1" (불필요한 .0 제거)
+      : seconds.toStringAsFixed(1); // "1.5"
+  return '$text 초';
+}
+
 class _TimeSetting extends StatelessWidget {
   const _TimeSetting({
     required this.label,
@@ -196,6 +208,7 @@ class _TimeSetting extends StatelessWidget {
     required this.min,
     required this.max,
     required this.enabled,
+    required this.format,
     required this.onChange,
   });
   final String label;
@@ -204,6 +217,7 @@ class _TimeSetting extends StatelessWidget {
   final int min;
   final int max;
   final bool enabled;
+  final String Function(int tick) format;
   final ValueChanged<int> onChange;
 
   @override
@@ -256,7 +270,7 @@ class _TimeSetting extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          '$value 초',
+                          format(value),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,

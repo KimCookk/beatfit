@@ -7,43 +7,64 @@ import 'package:flutter/services.dart';
 class WorkoutSettings {
   const WorkoutSettings({
     this.preparation = 5,
-    this.contraction = 1,
-    this.release = 3,
+    this.contractionHalf = 2,
+    this.releaseHalf = 6,
     this.contractionFirst = true,
   });
 
   final int preparation;
-  final int contraction;
-  final int release;
+  final int contractionHalf; // 수축: 실제초 × 2
+  final int releaseHalf; // 이완: 실제초 × 2
   final bool contractionFirst;
 
+  // 실제 초(double) 뷰 — UI/표시 전용
+  double get contractionSeconds => contractionHalf / 2;
+  double get releaseSeconds => releaseHalf / 2;
+
+  // 반초 clamp 경계 (정수 경계 유지, 사이에 .5 허용)
+  static const contractionHalfMin = 2; // 1.0초
+  static const contractionHalfMax = 10; // 5.0초
+  static const releaseHalfMin = 2; // 1.0초
+  static const releaseHalfMax = 16; // 8.0초
+
   factory WorkoutSettings.fromMap(Map<Object?, Object?> values) {
-    int read(String key, int fallback, int min, int max) =>
-        ((values[key] as num?)?.toInt() ?? fallback).clamp(min, max);
+    int readHalf(String key, int fallback, int min, int max) {
+      final raw = (values[key] as num?)?.round() ?? fallback;
+      return raw.clamp(min, max);
+    }
+
     return WorkoutSettings(
-      preparation: read('preparation', 5, 0, 30),
-      contraction: read('contraction', 1, 1, 5),
-      release: read('release', 3, 1, 8),
+      preparation: (((values['preparation'] as num?)?.toInt() ?? 5)).clamp(
+        0,
+        30,
+      ),
+      contractionHalf: readHalf(
+        'contraction',
+        2,
+        contractionHalfMin,
+        contractionHalfMax,
+      ),
+      releaseHalf: readHalf('release', 6, releaseHalfMin, releaseHalfMax),
       contractionFirst: values['contractionFirst'] as bool? ?? true,
     );
   }
 
   Map<String, Object> toMap() => {
     'preparation': preparation,
-    'contraction': contraction,
-    'release': release,
+    'contraction': contractionHalf, // wire key 유지, 값=반초 정수
+    'release': releaseHalf,
     'contractionFirst': contractionFirst,
   };
 
   WorkoutSettings copyWith({
     int? preparation,
-    int? contraction,
-    int? release,
+    int? contractionHalf,
+    int? releaseHalf,
     bool? contractionFirst,
   }) => WorkoutSettings(
     preparation: preparation ?? this.preparation,
-    contraction: contraction ?? this.contraction,
-    release: release ?? this.release,
+    contractionHalf: contractionHalf ?? this.contractionHalf,
+    releaseHalf: releaseHalf ?? this.releaseHalf,
     contractionFirst: contractionFirst ?? this.contractionFirst,
   );
 }

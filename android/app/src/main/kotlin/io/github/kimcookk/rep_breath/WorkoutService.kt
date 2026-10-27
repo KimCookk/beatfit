@@ -167,19 +167,30 @@ object RepAudio {
         }
     }
 
-    fun loadSettings(): Map<String, Any> {
+    // 내부 소비용: SharedPreferences → ...Half 키(반초). start()/playPhase()가 사용.
+    private fun storedSettings(): MutableMap<String, Any> {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        return mapOf("preparation" to prefs.getInt("preparation", 5).coerceIn(0, 30),
-            "contraction" to prefs.getInt("contraction", 1).coerceIn(1, 5),
-            "release" to prefs.getInt("release", 3).coerceIn(1, 8),
+        return mutableMapOf(
+            "preparation" to prefs.getInt("preparation", 5).coerceIn(0, 30),
+            "contractionHalf" to prefs.getInt("contractionHalf", 2).coerceIn(2, 10),
+            "releaseHalf" to prefs.getInt("releaseHalf", 6).coerceIn(2, 16),
             "contractionFirst" to prefs.getBoolean("contractionFirst", true))
+    }
+
+    // 채널 반환용: wire 키(contraction/release), 값=반초. Dart fromMap이 읽음.
+    fun loadSettings(): Map<String, Any> {
+        val s = storedSettings()
+        return mapOf("preparation" to s["preparation"]!!,
+            "contraction" to s["contractionHalf"]!!,
+            "release" to s["releaseHalf"]!!,
+            "contractionFirst" to s["contractionFirst"]!!)
     }
 
     fun saveSettings(values: Map<*, *>) {
         val edit = context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
         edit.putInt("preparation", ((values["preparation"] as? Number)?.toInt() ?: 5).coerceIn(0, 30))
-        edit.putInt("contraction", ((values["contraction"] as? Number)?.toInt() ?: 1).coerceIn(1, 5))
-        edit.putInt("release", ((values["release"] as? Number)?.toInt() ?: 3).coerceIn(1, 8))
+        edit.putInt("contractionHalf", ((values["contraction"] as? Number)?.toInt() ?: 2).coerceIn(2, 10))
+        edit.putInt("releaseHalf", ((values["release"] as? Number)?.toInt() ?: 6).coerceIn(2, 16))
         edit.putBoolean("contractionFirst", values["contractionFirst"] as? Boolean ?: true)
         check(edit.commit()) { "Could not save settings" }
     }
@@ -198,9 +209,17 @@ object RepAudio {
     fun start(intent: Intent) {
         stopAudio()
         generation++
-        val values = loadSettings().toMutableMap()
+        val values = storedSettings()   // ...Half 키(반초). MutableMap — 아래에서 덮어씀.
         for (key in listOf("preparation", "contraction", "release")) {
-            if (intent.hasExtra(key)) values[key] = intent.getIntExtra(key, values[key] as Int)
+            if (intent.hasExtra(key)) {
+                val storeKey = when (key) {
+                    "contraction" -> "contractionHalf"
+                    "release" -> "releaseHalf"
+                    else -> key
+                }
+                val fallback = (values[storeKey] as? Number)?.toInt() ?: 0
+                values[storeKey] = intent.getIntExtra(key, fallback)
+            }
         }
         values["contractionFirst"] = intent.getBooleanExtra("contractionFirst", true)
         settings = values
@@ -297,8 +316,8 @@ object RepAudio {
             speak(listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")[number - 1], 1f)
         }
         emit()
-        val seconds = settings[if (contraction) "contraction" else "release"] as Int
-        val name = "${if (contraction) "contraction" else "release"}_$seconds"
+        val half = settings[if (contraction) "contractionHalf" else "releaseHalf"] as Int
+        val name = "${if (contraction) "contraction" else "release"}_$half"
         val file = try { audioAsset(name) } catch (_: Exception) {
             fail("안내 소리를 찾지 못했어요. 앱을 다시 설치해주세요."); return
         }

@@ -110,27 +110,33 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
 
   func onCancel(withArguments arguments: Any?) -> FlutterError? { sink = nil; return nil }
 
-  func loadSettings() -> [String: Any] {
-    let stored = UserDefaults.standard.dictionary(forKey: "workoutSettings") ?? [:]
-    return validated(stored)
-  }
-
-  private func validated(_ values: [String: Any]) -> [String: Any] {
+  // Storage dict(UserDefaults): 반초 키. wire 키로 들어온 값을 ...Half로 매핑하며 clamp.
+  private func validatedForStorage(_ values: [String: Any]) -> [String: Any] {
     func read(_ key: String, _ fallback: Int, _ lower: Int, _ upper: Int) -> Int {
       min(upper, max(lower, (values[key] as? NSNumber)?.intValue ?? fallback))
     }
     return ["preparation": read("preparation", 5, 0, 30),
-      "contraction": read("contraction", 1, 1, 5), "release": read("release", 3, 1, 8),
+      "contractionHalf": read("contraction", 2, 2, 10),
+      "releaseHalf": read("release", 6, 2, 16),
       "contractionFirst": values["contractionFirst"] as? Bool ?? true]
   }
 
+  // Channel-return dict: wire 키, 값=반초. Dart fromMap('contraction')이 읽는 키로 되돌림.
+  func loadSettings() -> [String: Any] {
+    let s = validatedForStorage(UserDefaults.standard.dictionary(forKey: "workoutSettings") ?? [:])
+    return ["preparation": s["preparation"]!,
+      "contraction": s["contractionHalf"]!,
+      "release": s["releaseHalf"]!,
+      "contractionFirst": s["contractionFirst"]!]
+  }
+
   func saveSettings(_ values: [String: Any]) {
-    UserDefaults.standard.set(validated(values), forKey: "workoutSettings")
+    UserDefaults.standard.set(validatedForStorage(values), forKey: "workoutSettings")
   }
 
   func start(_ values: [String: Any]) throws {
     stopAudio()
-    settings = validated(values)
+    settings = validatedForStorage(values)
     preview = values["preview"] as? Bool ?? false
     number = 1; phase = 0; totalCount = 0; cycleCounted = false; message = nil
     guard AVSpeechSynthesisVoice(language: "en-US") != nil else {
@@ -183,8 +189,8 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
       speak(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][number - 1])
     }
     emit()
-    let seconds = settings[contraction ? "contraction" : "release"] as! Int
-    playAsset(name: "\(contraction ? "contraction" : "release")_\(seconds)")
+    let half = settings[contraction ? "contractionHalf" : "releaseHalf"] as! Int
+    playAsset(name: "\(contraction ? "contraction" : "release")_\(half)")
   }
 
   private func speak(_ text: String, volume: Float = 1) {
