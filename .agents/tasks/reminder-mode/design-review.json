@@ -1,0 +1,34 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "NIT",
+      "title": "Guidance screen visibility relies on an unstated preview==false fact in main.dart _onState",
+      "location": "design.md \"Session screen\" section; lib/main.dart _onState",
+      "fix": "Add a sentence: the guidance emit carries preview=false (guidance only resolved when !preview), so _WorkoutHomeState._onState flips _workout=true and the session screen renders during guidance. No code change."
+    },
+    {
+      "id": 2,
+      "severity": "NIT",
+      "title": "Inconsistent Korean voice-error strings (설치 vs 확인) across the three Korean-voice sites",
+      "location": "design.md Android beginWhenVoiceReady ('설치해주세요') vs onError and iOS guard ('확인해주세요')",
+      "fix": "Use one verb across all three Korean-voice messages (recommend '확인해주세요.' to match the existing en-US message tone), or explicitly note the install-vs-check variants are intentional."
+    },
+    {
+      "id": 3,
+      "severity": "NIT",
+      "title": "Initial values of guidanceToken/guidanceUtteranceId/guidanceCompletion not specified",
+      "location": "design.md native guidance-field declarations (Android WorkoutService.kt, iOS AppDelegate.swift)",
+      "fix": "State initializers: Android guidanceToken = -1, guidanceUtteranceId = null, guidanceCompletion = null; iOS guidanceCompletion = nil. The id == guidanceUtteranceId guard already prevents number-utterance matches, so this is belt-and-suspenders."
+    },
+    {
+      "id": 4,
+      "severity": "NIT",
+      "title": "Stale exerciseId fallback on the guidance resolution path is correct but undocumented",
+      "location": "design.md \"Wire format\" section; ExerciseCatalog.byId usage in start",
+      "fix": "Note that byId falls back to the first exercise when exerciseId no longer matches a catalog entry, so the session still speaks a valid phrase instead of erroring."
+    }
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/reminder-mode/design-review.md"
+}

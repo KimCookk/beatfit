@@ -3,6 +3,44 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// Playback mode. `preparation` runs the existing prep-countdown flow; `reminder`
+/// first speaks the selected exercise's Korean guidance phrase, then runs the
+/// identical prep-countdown flow. Serialized as the enum's `name`.
+enum WorkoutMode { preparation, reminder }
+
+/// A single reminder-mode exercise entry. Data-driven so the planned
+/// subscription/user-input expansion stays a pure Dart change.
+@immutable
+class Exercise {
+  const Exercise({
+    required this.id,
+    required this.displayName,
+    required this.guidance,
+  });
+
+  final String id; // stable wire/storage id, e.g. 'ex1'
+  final String displayName; // dropdown label, e.g. '운동1'
+  final String guidance; // Korean TTS phrase sent to native, e.g. '운동 1'
+}
+
+/// The reminder-mode exercise catalog. Editing [items] is the only change
+/// needed to add/remove/rename an exercise.
+abstract final class ExerciseCatalog {
+  static const items = <Exercise>[
+    Exercise(id: 'ex1', displayName: '운동1', guidance: '운동 1'),
+    Exercise(id: 'ex2', displayName: '운동2', guidance: '운동 2'),
+    Exercise(id: 'ex3', displayName: '운동3', guidance: '운동 3'),
+  ];
+
+  static Exercise get first => items.first;
+
+  static Exercise byId(String id) =>
+      items.firstWhere((e) => e.id == id, orElse: () => first);
+
+  static String resolveId(String? id) =>
+      items.any((e) => e.id == id) ? id! : first.id;
+}
+
 @immutable
 class WorkoutSettings {
   const WorkoutSettings({
@@ -10,12 +48,16 @@ class WorkoutSettings {
     this.contractionHalf = 2,
     this.releaseHalf = 6,
     this.contractionFirst = true,
+    this.mode = WorkoutMode.preparation,
+    this.exerciseId = 'ex1',
   });
 
   final int preparation;
   final int contractionHalf; // 수축: 실제초 × 2
   final int releaseHalf; // 이완: 실제초 × 2
   final bool contractionFirst;
+  final WorkoutMode mode;
+  final String exerciseId;
 
   // 실제 초(double) 뷰 — UI/표시 전용
   double get contractionSeconds => contractionHalf / 2;
@@ -46,6 +88,11 @@ class WorkoutSettings {
       ),
       releaseHalf: readHalf('release', 6, releaseHalfMin, releaseHalfMax),
       contractionFirst: values['contractionFirst'] as bool? ?? true,
+      mode: WorkoutMode.values.firstWhere(
+        (m) => m.name == values['mode'],
+        orElse: () => WorkoutMode.preparation,
+      ),
+      exerciseId: ExerciseCatalog.resolveId(values['exerciseId'] as String?),
     );
   }
 
@@ -54,6 +101,8 @@ class WorkoutSettings {
     'contraction': contractionHalf, // wire key 유지, 값=반초 정수
     'release': releaseHalf,
     'contractionFirst': contractionFirst,
+    'mode': mode.name,
+    'exerciseId': exerciseId,
   };
 
   WorkoutSettings copyWith({
@@ -61,11 +110,15 @@ class WorkoutSettings {
     int? contractionHalf,
     int? releaseHalf,
     bool? contractionFirst,
+    WorkoutMode? mode,
+    String? exerciseId,
   }) => WorkoutSettings(
     preparation: preparation ?? this.preparation,
     contractionHalf: contractionHalf ?? this.contractionHalf,
     releaseHalf: releaseHalf ?? this.releaseHalf,
     contractionFirst: contractionFirst ?? this.contractionFirst,
+    mode: mode ?? this.mode,
+    exerciseId: exerciseId ?? this.exerciseId,
   );
 }
 
@@ -147,11 +200,19 @@ class NativeWorkoutPlatform implements WorkoutPlatform {
       _channel.invokeMethod<void>('saveSettings', settings.toMap());
 
   @override
-  Future<void> start(WorkoutSettings settings, {bool preview = false}) =>
-      _channel.invokeMethod<void>('start', {
-        ...settings.toMap(),
-        'preview': preview,
-      });
+  Future<void> start(WorkoutSettings settings, {bool preview = false}) {
+    // Guidance is a transient start-only argument (never a persisted settings
+    // key), resolved in Dart so the catalog stays Dart-owned. Gated on both
+    // reminder mode and non-preview so native never speaks guidance in preview.
+    final guidance = (settings.mode == WorkoutMode.reminder && !preview)
+        ? ExerciseCatalog.byId(settings.exerciseId).guidance
+        : null;
+    return _channel.invokeMethod<void>('start', <String, Object>{
+      ...settings.toMap(),
+      'preview': preview,
+      'guidance': ?guidance,
+    });
+  }
 
   @override
   Future<void> pause() => _channel.invokeMethod<void>('pause');

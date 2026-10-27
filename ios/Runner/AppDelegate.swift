@@ -44,7 +44,11 @@ import MediaPlayer
 }
 
 /// Native audio completion drives phases while Flutter is suspended in the background.
-private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDelegate {
+private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
+  // Short silent pause inserted ONLY after the reminder-mode guidance utterance and before
+  // the preparation countdown, so the guidance → "3,2,1" transition doesn't feel rushed.
+  // Reminder mode only; preparation-mode timing is unaffected. Tunable here.
+  private static let guidanceGapSeconds = 1.0
   private let session = AVAudioSession.sharedInstance()
   private let speech = AVSpeechSynthesizer()
   private var player: AVAudioPlayer?
@@ -68,9 +72,13 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
   // Remembers the phase interrupted by pause so resume can restore it exactly.
   private var pausedInPreparation = false
   private var pausedRemaining = 0
+  // Reminder-mode guidance stage. Resolved only when mode == reminder && !preview.
+  private var guidance: String?
+  private var guidanceCompletion: (() -> Void)?
 
   override init() {
     super.init()
+    speech.delegate = self
     let center = NotificationCenter.default
     observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification,
       object: session, queue: .main) { [weak self] note in
@@ -119,7 +127,9 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
     return ["preparation": read("preparation", 5, 0, 30),
       "contractionHalf": read("contraction", 2, 2, 10),
       "releaseHalf": read("release", 6, 2, 16),
-      "contractionFirst": values["contractionFirst"] as? Bool ?? true]
+      "contractionFirst": values["contractionFirst"] as? Bool ?? true,
+      "mode": values["mode"] as? String ?? "preparation",
+      "exerciseId": values["exerciseId"] as? String ?? "ex1"]
   }
 
   // Channel-return dict: wire 키, 값=반초. Dart fromMap('contraction')이 읽는 키로 되돌림.
@@ -128,7 +138,9 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
     return ["preparation": s["preparation"]!,
       "contraction": s["contractionHalf"]!,
       "release": s["releaseHalf"]!,
-      "contractionFirst": s["contractionFirst"]!]
+      "contractionFirst": s["contractionFirst"]!,
+      "mode": s["mode"]!,
+      "exerciseId": s["exerciseId"]!]
   }
 
   func saveSettings(_ values: [String: Any]) {
@@ -139,12 +151,66 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
     stopAudio()
     settings = validatedForStorage(values)
     preview = values["preview"] as? Bool ?? false
+    // mode/guidance are read from the raw values (validatedForStorage strips guidance).
+    let mode = values["mode"] as? String ?? "preparation"
+    guidance = (mode == "reminder" && !preview)
+      ? (values["guidance"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+      : nil
     number = 1; phase = 0; totalCount = 0; cycleCounted = false; message = nil
+    // Both voice guards run BEFORE try activate() — no session left active on a failed start.
     guard AVSpeechSynthesisVoice(language: "en-US") != nil else {
       fail("기기 설정에서 영어 음성 데이터를 확인해주세요."); return
     }
+    if guidance != nil, AVSpeechSynthesisVoice(language: "ko-KR") == nil {
+      fail("기기 설정에서 한국어 음성 데이터를 확인해주세요."); return
+    }
     try activate()
-    prepare(preview ? 0 : settings["preparation"] as! Int)
+    if let phrase = guidance {
+      playGuidance(phrase) { [weak self] in
+        guard let self else { return }
+        // guidance is only resolved when !preview, so prepare takes the real count.
+        self.prepare(self.settings["preparation"] as! Int)
+      }
+    } else {
+      prepare(preview ? 0 : settings["preparation"] as! Int)
+    }
+  }
+
+  private func playGuidance(_ phrase: String, then: @escaping () -> Void) {
+    currentPhase = "guidance"
+    status = "preparing"          // reuse preparing status; no new WorkoutStatus
+    remaining = 0
+    phaseSeconds = 0.0
+    guidanceCompletion = then
+    emit()
+    speakKorean(phrase)
+  }
+
+  private func speakKorean(_ text: String) {
+    speech.stopSpeaking(at: .immediate)
+    let utterance = AVSpeechUtterance(string: text)
+    utterance.voice = AVSpeechSynthesisVoice(language: "ko-KR")
+    utterance.rate = 0.5
+    utterance.volume = 1
+    speech.speak(utterance)
+  }
+
+  // Only the guidance utterance chains a completion; number utterances no-op here
+  // because guidanceCompletion is already nil (and currentPhase/status differ).
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+    didFinish utterance: AVSpeechUtterance) {
+    let completion = guidanceCompletion
+    guidanceCompletion = nil
+    if completion != nil, currentPhase == "guidance", status == "preparing" {
+      // Insert the short silent gap before the preparation countdown. Still in the
+      // "guidance"/"preparing" window; a pause during the gap flips status to
+      // "paused" so the delayed block no-ops and resume falls back to the standard
+      // 3s countdown — consistent with the mid-guidance pause rule.
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.guidanceGapSeconds) { [weak self] in
+        guard let self, self.currentPhase == "guidance", self.status == "preparing" else { return }
+        completion?()
+      }
+    }
   }
 
   private func activate() throws {
@@ -272,6 +338,7 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
   private func stopAudio() {
     player?.delegate = nil; player?.stop(); player = nil
     speech.stopSpeaking(at: .immediate)
+    guidanceCompletion = nil
     if active { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
     active = false
   }

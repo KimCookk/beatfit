@@ -104,6 +104,76 @@ class RepSettingsScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+                const SizedBox(height: 30),
+                const Text(
+                  '모드',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: RepTheme.muted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: RepTheme.panel,
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Row(
+                      children: [
+                        _mode(WorkoutMode.preparation, '준비 모드'),
+                        const SizedBox(width: 4),
+                        _mode(WorkoutMode.reminder, '리마인더 모드'),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: RepTheme.panel,
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 4,
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: settings.exerciseId,
+                        dropdownColor: RepTheme.panel,
+                        iconEnabledColor: RepTheme.muted,
+                        iconDisabledColor: RepTheme.muted,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: RepTheme.foreground,
+                        ),
+                        items: [
+                          for (final exercise in ExerciseCatalog.items)
+                            DropdownMenuItem<String>(
+                              value: exercise.id,
+                              child: Text(
+                                exercise.displayName,
+                                style: const TextStyle(
+                                  color: RepTheme.foreground,
+                                ),
+                              ),
+                            ),
+                        ],
+                        onChanged:
+                            (settings.mode == WorkoutMode.reminder && !busy)
+                            ? (id) =>
+                                  onChange(settings.copyWith(exerciseId: id!))
+                            : null,
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.center,
@@ -180,6 +250,38 @@ class RepSettingsScreen extends StatelessWidget {
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                   color: settings.contractionFirst == value
+                      ? RepTheme.foreground
+                      : RepTheme.muted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _mode(WorkoutMode value, String label) => Expanded(
+    child: Semantics(
+      selected: settings.mode == value,
+      inMutuallyExclusiveGroup: true,
+      child: Material(
+        color: settings.mode == value ? RepTheme.selected : Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: busy ? null : () => onChange(settings.copyWith(mode: value)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 45),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: settings.mode == value
                       ? RepTheme.foreground
                       : RepTheme.muted,
                 ),

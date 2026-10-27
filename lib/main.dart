@@ -173,6 +173,7 @@ class _WorkoutHomeState extends State<WorkoutHome> {
   Widget _workoutView(WorkoutState state) => RepSessionScreen(
     state: state,
     busy: _busy,
+    exerciseName: ExerciseCatalog.byId(_settings.exerciseId).displayName,
     onPauseOrResume: () => _perform(
       state.status == WorkoutStatus.paused
           ? widget.platform.resume

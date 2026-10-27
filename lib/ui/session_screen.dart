@@ -11,6 +11,7 @@ class RepSessionScreen extends StatelessWidget {
     required this.busy,
     required this.onPauseOrResume,
     required this.onStop,
+    this.exerciseName,
     super.key,
   });
 
@@ -18,8 +19,11 @@ class RepSessionScreen extends StatelessWidget {
   final bool busy;
   final VoidCallback onPauseOrResume;
   final VoidCallback onStop;
+  // Selected exercise's display name, used only by the guidance phase label.
+  final String? exerciseName;
 
   bool get _paused => state.status == WorkoutStatus.paused;
+  bool get _guidance => state.phase == 'guidance';
   bool get _preparing => state.status == WorkoutStatus.preparing;
   bool get _release => state.phase == 'release';
   // Preparation context covers both an active preparation countdown and a pause
@@ -127,6 +131,19 @@ class RepSessionScreen extends StatelessWidget {
   /// the paused state differ only in label text/colour, the counted value,
   /// the unit suffix and the helper copy.
   Widget _phaseView(double width) {
+    if (_guidance) {
+      return _PhaseLayout(
+        width: width,
+        dotAsset: null,
+        label: exerciseName ?? '안내',
+        labelColor: RepTheme.accent,
+        value: '',
+        semanticsLabel: '${exerciseName ?? '안내'} 자세를 준비하세요',
+        unit: '',
+        helper: '자세를 준비하세요',
+        showNumber: false,
+      );
+    }
     if (_inPreparationContext) {
       final pausedPrep = _paused; // paused within the preparation context
       return _PhaseLayout(
@@ -186,6 +203,7 @@ class _PhaseLayout extends StatelessWidget {
     required this.semanticsLabel,
     required this.unit,
     required this.helper,
+    this.showNumber = true,
     this.showRing = false,
     this.ringActive = false,
     this.ringPhaseKey = '',
@@ -200,6 +218,8 @@ class _PhaseLayout extends StatelessWidget {
   final String semanticsLabel;
   final String unit;
   final String helper;
+  // When false, the number + unit block is omitted entirely (guidance phase).
+  final bool showNumber;
   // Progress ring config (contraction/release only). Preparation omits it.
   final bool showRing;
   final bool ringActive;
@@ -306,10 +326,15 @@ class _PhaseLayout extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          labelRow,
-          const SizedBox(height: 36),
-          number,
-          const SizedBox(height: 32),
+          showNumber
+              ? labelRow
+              : Semantics(label: semanticsLabel, child: labelRow),
+          if (showNumber) ...[
+            const SizedBox(height: 36),
+            number,
+            const SizedBox(height: 32),
+          ] else
+            const SizedBox(height: 28),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 22),
             child: Text(

@@ -36,6 +36,9 @@ class MainActivity : FlutterActivity() {
                         }
                         intent.putExtra("contractionFirst", values["contractionFirst"] as? Boolean ?: true)
                         intent.putExtra("preview", values["preview"] as? Boolean ?: false)
+                        intent.putExtra("mode", values["mode"] as? String ?: "preparation")
+                        intent.putExtra("exerciseId", values["exerciseId"] as? String ?: "ex1")
+                        (values["guidance"] as? String)?.let { intent.putExtra("guidance", it) }
                         if (Build.VERSION.SDK_INT >= 33 &&
                             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
