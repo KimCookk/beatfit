@@ -64,6 +64,7 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
   private var isPlayingTick = false
   private var hasCountdown = false
   private var isStartingGap = false
+  private var phaseSeconds = 0.0
   // Remembers the phase interrupted by pause so resume can restore it exactly.
   private var pausedInPreparation = false
   private var pausedRemaining = 0
@@ -155,6 +156,7 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
   private func prepare(_ seconds: Int) {
     hasCountdown = seconds > 0
     isStartingGap = false
+    phaseSeconds = 0.0                 // [R3] 준비/재개 카운트다운: fill 꺼짐
     remaining = seconds; currentPhase = "preparation"; status = "preparing"; emit(); tick()
   }
 
@@ -188,8 +190,9 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
       if !cycleCounted { totalCount += 1; cycleCounted = true }
       speak(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][number - 1])
     }
-    emit()
     let half = settings[contraction ? "contractionHalf" : "releaseHalf"] as! Int
+    phaseSeconds = Double(half) / 2.0  // [R3]
+    emit()
     playAsset(name: "\(contraction ? "contraction" : "release")_\(half)")
   }
 
@@ -279,7 +282,8 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
 
   private func emit() {
     var values: [String: Any] = ["status": status, "preview": preview,
-      "count": totalCount, "phase": currentPhase, "remaining": remaining]
+      "count": totalCount, "phase": currentPhase, "remaining": remaining,
+      "phaseSeconds": phaseSeconds]            // [R3]
     if let message { values["message"] = message }
     sink?(values)
     if status == "idle" || status == "error" {

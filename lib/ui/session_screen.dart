@@ -53,6 +53,26 @@ class RepSessionScreen extends StatelessWidget {
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
+                // z 최하단: 진행 fill
+                Positioned.fill(
+                  child: _PhaseProgressFill(
+                    active:
+                        !_paused &&
+                        !_inPreparationContext &&
+                        (_assetState == 'contraction' ||
+                            _assetState == 'release'),
+                    color: _release
+                        ? RepTheme.releaseFill
+                        : RepTheme.contractionFill,
+                    phaseKey: '${state.phase}-${state.count}',
+                    duration: Duration(
+                      milliseconds: (state.phaseSeconds * 1000).round().clamp(
+                        300,
+                        60000,
+                      ),
+                    ),
+                  ),
+                ),
                 Positioned(
                   left: (constraints.maxWidth - glowWidth * scale) / 2,
                   top:
@@ -282,4 +302,90 @@ class _PhaseLayout extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Bottom-to-top progress fill behind the phase layout for contraction and
+/// release. Owns its own [AnimationController] so the session screen can stay
+/// stateless. Restarts from 0% whenever a new active [phaseKey] arrives and
+/// stays transparent while inactive (preparation, pause, starting gap).
+class _PhaseProgressFill extends StatefulWidget {
+  const _PhaseProgressFill({
+    required this.active,
+    required this.color,
+    required this.phaseKey,
+    required this.duration,
+  });
+
+  final bool active;
+  final Color color;
+  final String phaseKey;
+  final Duration duration;
+
+  @override
+  State<_PhaseProgressFill> createState() => _PhaseProgressFillState();
+}
+
+class _PhaseProgressFillState extends State<_PhaseProgressFill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) {
+      _controller
+        ..duration = widget.duration
+        ..reset()
+        ..forward();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _PhaseProgressFill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active &&
+        (widget.phaseKey != oldWidget.phaseKey || !oldWidget.active)) {
+      _controller
+        ..duration = widget.duration
+        ..reset()
+        ..forward();
+    } else if (!widget.active) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => Align(
+        alignment: Alignment.bottomCenter,
+        child: FractionallySizedBox(
+          widthFactor: 1,
+          heightFactor: widget.active ? _controller.value : 0,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [
+                  widget.color.withValues(alpha: 0),
+                  widget.color.withValues(alpha: RepTheme.fillMaxOpacity),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

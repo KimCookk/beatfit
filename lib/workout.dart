@@ -80,6 +80,7 @@ class WorkoutState {
     this.phase = '',
     this.remaining = 0,
     this.message,
+    this.phaseSeconds = 0,
   });
 
   factory WorkoutState.fromMap(Map<Object?, Object?> map) => WorkoutState(
@@ -92,6 +93,7 @@ class WorkoutState {
     phase: map['phase'] as String? ?? '',
     remaining: ((map['remaining'] as num?)?.toInt() ?? 0).clamp(0, 30),
     message: map['message'] as String?,
+    phaseSeconds: (map['phaseSeconds'] as num?)?.toDouble() ?? 0,
   );
 
   final WorkoutStatus status;
@@ -100,6 +102,7 @@ class WorkoutState {
   final String phase;
   final int remaining;
   final String? message;
+  final double phaseSeconds;
 }
 
 abstract class WorkoutPlatform {

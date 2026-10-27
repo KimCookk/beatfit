@@ -107,6 +107,7 @@ object RepAudio {
     private var generation = 0
     private var remaining = 0
     private var hasCountdown = false
+    private var phaseSeconds = 0.0
     // Remembers the phase interrupted by pause so resume can restore it exactly.
     private var pausedInPreparation = false
     private var pausedRemaining = 0
@@ -272,6 +273,7 @@ object RepAudio {
         remaining = seconds
         currentPhase = "preparation"
         status = "preparing"
+        phaseSeconds = 0.0                 // [R3]
         emit()
         tick()
     }
@@ -315,8 +317,9 @@ object RepAudio {
             if (!cycleCounted) { totalCount++; cycleCounted = true }
             speak(listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")[number - 1], 1f)
         }
-        emit()
         val half = settings[if (contraction) "contractionHalf" else "releaseHalf"] as Int
+        phaseSeconds = half / 2.0              // [R3]
+        emit()
         val name = "${if (contraction) "contraction" else "release"}_$half"
         val file = try { audioAsset(name) } catch (_: Exception) {
             fail("안내 소리를 찾지 못했어요. 앱을 다시 설치해주세요."); return
@@ -419,7 +422,8 @@ object RepAudio {
 
     fun emit() {
         events?.success(mapOf("status" to status, "preview" to preview, "message" to error,
-            "count" to totalCount, "phase" to currentPhase, "remaining" to remaining))
+            "count" to totalCount, "phase" to currentPhase, "remaining" to remaining,
+            "phaseSeconds" to phaseSeconds))   // [R3]
         val playback = if (status == "paused") PlaybackState.STATE_PAUSED
             else if (status == "running" || status == "preparing") PlaybackState.STATE_PLAYING
             else PlaybackState.STATE_STOPPED
