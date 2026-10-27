@@ -280,6 +280,65 @@ Keep `ringDiameter=260.0`, `ringTrack`, `ringGradientStart/End`, `accent`.
 
 ## Verification (recorded for the reviewer)
 
+### Iteration 2 (this pass) — re-capture the rendered dial
+
+`ring-review.json` from iteration 1 returned `verdict: CHANGES_REQUESTED` with a
+**single finding**: the neon-glow dial's code (criteria d timing/gating/restart
+and e scope/tokens/no-leftover-harness) was sound, but **no rendered capture of
+the dial survived on disk**, so the visual criteria (a thick rounded lime arc +
+glow, b neumorphic disc depth + number contrast, c no clipping at ~402pt) could
+not be judged against pixels — which the task forbids approving on code-reading
+alone. The code was therefore **not changed** this pass (HEAD `338937d` already
+satisfies d/e); the only work was producing a durable, reviewable render.
+
+- **No code change**: `git diff 338937d -- lib/` is empty. `lib/ui/rep_theme.dart`
+  and `lib/ui/session_screen.dart` are untouched from the reviewed commit.
+- **Capture method (deterministic, repeatable)**: a temporary debug entrypoint
+  `lib/main_ring_debug.dart` rendered the real `RepSessionScreen` with a fixed
+  running contraction state (`status: running`, `count: 7`,
+  `phase: 'contraction'`, `phaseSeconds: 20`) — the actual production dial, not
+  a mock. Ran it on the booted iPhone 17 Pro sim
+  (`8E39496F-78DB-4BF8-9592-E3A4C56417D2`) via
+  `fvm flutter run -d … -t lib/main_ring_debug.dart` (Xcode build done 11.3s,
+  installed + launched), then `xcrun simctl io … screenshot`. The widget-test
+  `toImage` path is still blocked by the `MaskFilter.blur` layer in the
+  headless rasterizer, so the simulator screenshot (the task's sanctioned
+  fallback) was used. The temporary entrypoint was **deleted before commit**
+  (`grep main_ring_debug lib test` → none; `git status` shows no harness).
+- **Surviving reviewable artifacts** (committed under `.agents/tasks/`, a stable
+  reviewable path — `.agents/` is not gitignored):
+  - `.agents/tasks/ring-capture-partial.png` (1206×2622) — arc at ~20% sweep.
+    The most diagnostic frame: round-cap arc head, bright→deep lime gradient
+    from the 12 o'clock start, lime glow bloom on the filled portion, the dark
+    recessed groove track on the unfilled portion, and the neumorphic inner disc
+    (radial bowl + inner-shadow + edge-highlight lip) all distinctly visible.
+  - `.agents/tasks/ring-capture-full.png` (1206×2622) — arc near 100%, showing
+    the full gradient span and the complete glow halo wrapping the whole ring.
+- **Visual confirmation against pixels** (both captures opened and inspected):
+  - **(a) Thickness + glow**: bold ~16pt rounded arc (`StrokeCap.round` head
+    clearly rounded), with a smooth lime neon halo — prominent but not banded,
+    not clipped at the box edges.
+  - **(a) Gradient contrast**: bright fluorescent lime (`ringGradientStart
+    0xFFEDFFB0`) leads at the 12 o'clock start and flows to deep olive
+    (`ringGradientEnd 0xFF5E7D12`) toward the arc head — strong, legible.
+  - **(b) Disc depth + number contrast**: the inner disc reads as a recessed
+    neumorphic bowl (center→rim darkening, inner-shadow ring, top-biased
+    edge-highlight lip); the tabular white "7" stays crisp and high-contrast —
+    the depth effects do not obscure or dim it.
+  - **(c) No clipping**: the glow halo + groove sit well inside ~402pt logical
+    width with wide side margins; label row / number / `회` unit / helper
+    vertical rhythm preserved.
+- **Static analysis** (re-run this pass): `fvm dart format lib test` →
+  "Formatted 7 files (0 changed)"; `fvm flutter analyze` → **"No issues
+  found!"**.
+- **Tests** (re-run this pass): `fvm flutter test` → **+9 -2**. The two failures
+  are exactly the documented pre-existing env-driven hit-test/viewport tests
+  (`audio failure returns to setup and allows a retry`, `preview, start,
+  interruption, resume and stop preserve settings`). The ring-active test and
+  the `small screen … without overflow` test both pass.
+
+### Iteration 1 — initial neon-glow implementation
+
 Flutter 3.44.4 via fvm. Iteration note: `ring-review.json` existed with
 `verdict: APPROVED` and **zero findings** (its `reviewDoc` reviews the prior
 enlarge/lime-sweep commit `65fd71b`, not this neon-glow redesign). Nothing to
