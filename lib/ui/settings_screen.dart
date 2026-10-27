@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../workout.dart';
 import 'rep_theme.dart';
 
-class RepSettingsScreen extends StatelessWidget {
+class RepSettingsScreen extends StatefulWidget {
   const RepSettingsScreen({
     required this.settings,
     required this.busy,
@@ -26,6 +26,76 @@ class RepSettingsScreen extends StatelessWidget {
   final VoidCallback onReload;
 
   @override
+  State<RepSettingsScreen> createState() => _RepSettingsScreenState();
+}
+
+class _RepSettingsScreenState extends State<RepSettingsScreen> {
+  /// Height of the bottom fade overlay that hints "there is more below".
+  static const double _fadeHeight = 40;
+
+  final ScrollController _controller = ScrollController();
+  final GlobalKey _dropdownKey = GlobalKey();
+
+  bool _atTop = true;
+  bool _atBottom = false;
+  bool _scrollable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void didUpdateWidget(RepSettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Reveal the exercise dropdown when the user switches into reminder mode;
+    // do not force-scroll when returning to preparation.
+    if (oldWidget.settings.mode != widget.settings.mode &&
+        widget.settings.mode == WorkoutMode.reminder) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = _dropdownKey.currentContext;
+        if (!mounted || context == null) return;
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+          alignment: 1,
+        );
+      });
+    }
+    // Content height can change between modes/errors; re-measure the edges.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onScroll);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() => _measure();
+
+  /// Recompute whether the list is scrollable and whether it sits at an edge,
+  /// updating state only when something actually changed.
+  void _measure() {
+    if (!mounted || !_controller.hasClients) return;
+    final position = _controller.position;
+    final scrollable = position.maxScrollExtent > 0;
+    final atTop = position.pixels <= position.minScrollExtent + 1;
+    final atBottom = position.pixels >= position.maxScrollExtent - 1;
+    if (scrollable != _scrollable || atTop != _atTop || atBottom != _atBottom) {
+      setState(() {
+        _scrollable = scrollable;
+        _atTop = atTop;
+        _atBottom = atBottom;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => Center(
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 560),
@@ -33,191 +103,235 @@ class RepSettingsScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(22, 80, 22, 20),
+            child: Stack(
               children: [
-                const Text(
-                  '나만의 템포를\n만들어 보세요.',
-                  style: TextStyle(
-                    fontSize: 38,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                    letterSpacing: -1.5,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                const Divider(),
-                _TimeSetting(
-                  label: '준비시간',
-                  hint: '운동 시작 전',
-                  value: settings.preparation,
-                  min: 0,
-                  max: 30,
-                  enabled: !busy,
-                  format: (t) => '$t 초',
-                  onChange: (v) => onChange(settings.copyWith(preparation: v)),
-                ),
-                _TimeSetting(
-                  label: '수축시간',
-                  hint: '힘을 주는 구간',
-                  value: settings.contractionHalf,
-                  min: 2,
-                  max: 10,
-                  enabled: !busy,
-                  format: _formatHalf,
-                  onChange: (v) =>
-                      onChange(settings.copyWith(contractionHalf: v)),
-                ),
-                _TimeSetting(
-                  label: '이완시간',
-                  hint: '힘을 푸는 구간',
-                  value: settings.releaseHalf,
-                  min: 2,
-                  max: 16,
-                  enabled: !busy,
-                  format: _formatHalf,
-                  onChange: (v) => onChange(settings.copyWith(releaseHalf: v)),
-                ),
-                const SizedBox(height: 30),
-                const Text(
-                  '시작 순서',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: RepTheme.muted,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: RepTheme.panel,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Row(
-                      children: [
-                        _order(true, '수축 먼저'),
-                        const SizedBox(width: 4),
-                        _order(false, '이완 먼저'),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 30),
-                const Text(
-                  '모드',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: RepTheme.muted,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: RepTheme.panel,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Row(
-                      children: [
-                        _mode(WorkoutMode.preparation, '준비 모드'),
-                        const SizedBox(width: 4),
-                        _mode(WorkoutMode.reminder, '리마인더 모드'),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: RepTheme.panel,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: settings.exerciseId,
-                        dropdownColor: RepTheme.panel,
-                        iconEnabledColor: RepTheme.muted,
-                        iconDisabledColor: RepTheme.muted,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: RepTheme.foreground,
-                        ),
-                        items: [
-                          for (final exercise in ExerciseCatalog.items)
-                            DropdownMenuItem<String>(
-                              value: exercise.id,
-                              child: Text(
-                                exercise.displayName,
-                                style: const TextStyle(
-                                  color: RepTheme.foreground,
-                                ),
-                              ),
-                            ),
-                        ],
-                        onChanged:
-                            (settings.mode == WorkoutMode.reminder && !busy)
-                            ? (id) =>
-                                  onChange(settings.copyWith(exerciseId: id!))
-                            : null,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.center,
-                  child: TextButton.icon(
-                    onPressed: busy ? null : onPreview,
-                    icon: Icon(
-                      preview ? Icons.stop_rounded : Icons.volume_up_outlined,
-                      size: 17,
-                    ),
-                    label: Text(preview ? '미리 듣기 정지' : '한 번 미리 듣기'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: RepTheme.muted,
-                      minimumSize: const Size(44, 44),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 12),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error!,
-                      textAlign: TextAlign.center,
+                ListView(
+                  controller: _controller,
+                  padding: const EdgeInsets.fromLTRB(22, 80, 22, 48),
+                  children: [
+                    const Text(
+                      '나만의 템포를\n만들어 보세요.',
                       style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 38,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                        letterSpacing: -1.5,
                       ),
                     ),
+                    const SizedBox(height: 24),
+                    const Divider(),
+                    _TimeSetting(
+                      label: '준비시간',
+                      hint: '운동 시작 전',
+                      value: widget.settings.preparation,
+                      min: 0,
+                      max: 30,
+                      enabled: !widget.busy,
+                      format: (t) => '$t 초',
+                      onChange: (v) => widget.onChange(
+                        widget.settings.copyWith(preparation: v),
+                      ),
+                    ),
+                    _TimeSetting(
+                      label: '수축시간',
+                      hint: '힘을 주는 구간',
+                      value: widget.settings.contractionHalf,
+                      min: 2,
+                      max: 10,
+                      enabled: !widget.busy,
+                      format: _formatHalf,
+                      onChange: (v) => widget.onChange(
+                        widget.settings.copyWith(contractionHalf: v),
+                      ),
+                    ),
+                    _TimeSetting(
+                      label: '이완시간',
+                      hint: '힘을 푸는 구간',
+                      value: widget.settings.releaseHalf,
+                      min: 2,
+                      max: 16,
+                      enabled: !widget.busy,
+                      format: _formatHalf,
+                      onChange: (v) => widget.onChange(
+                        widget.settings.copyWith(releaseHalf: v),
+                      ),
+                    ),
+                    const SizedBox(height: 30),
+                    const Text(
+                      '시작 순서',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: RepTheme.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: RepTheme.panel,
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Row(
+                          children: [
+                            _order(true, '수축 먼저'),
+                            const SizedBox(width: 4),
+                            _order(false, '이완 먼저'),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 30),
+                    const Text(
+                      '모드',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: RepTheme.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: RepTheme.panel,
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Row(
+                          children: [
+                            _mode(WorkoutMode.preparation, '준비 모드'),
+                            const SizedBox(width: 4),
+                            _mode(WorkoutMode.reminder, '리마인더 모드'),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DecoratedBox(
+                      key: _dropdownKey,
+                      decoration: BoxDecoration(
+                        color: RepTheme.panel,
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            isExpanded: true,
+                            value: widget.settings.exerciseId,
+                            dropdownColor: RepTheme.panel,
+                            iconEnabledColor: RepTheme.muted,
+                            iconDisabledColor: RepTheme.muted,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: RepTheme.foreground,
+                            ),
+                            items: [
+                              for (final exercise in ExerciseCatalog.items)
+                                DropdownMenuItem<String>(
+                                  value: exercise.id,
+                                  child: Text(
+                                    exercise.displayName,
+                                    style: const TextStyle(
+                                      color: RepTheme.foreground,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                            onChanged:
+                                (widget.settings.mode == WorkoutMode.reminder &&
+                                    !widget.busy)
+                                ? (id) => widget.onChange(
+                                    widget.settings.copyWith(exerciseId: id!),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.center,
+                      child: TextButton.icon(
+                        onPressed: widget.busy ? null : widget.onPreview,
+                        icon: Icon(
+                          widget.preview
+                              ? Icons.stop_rounded
+                              : Icons.volume_up_outlined,
+                          size: 17,
+                        ),
+                        label: Text(widget.preview ? '미리 듣기 정지' : '한 번 미리 듣기'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: RepTheme.muted,
+                          minimumSize: const Size(44, 44),
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ),
+                    if (widget.error != null) ...[
+                      const SizedBox(height: 12),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          widget.error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: widget.busy ? null : widget.onReload,
+                        child: const Text('설정 다시 불러오기'),
+                      ),
+                    ],
+                  ],
+                ),
+                // Top fade: hints there is content scrolled above.
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: _fadeHeight,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 150),
+                      opacity: (_scrollable && !_atTop) ? 1 : 0,
+                      child: const _ScrollFade(top: true),
+                    ),
                   ),
-                  TextButton(
-                    onPressed: busy ? null : onReload,
-                    child: const Text('설정 다시 불러오기'),
+                ),
+                // Bottom fade: hints there is more content below; disappears
+                // once the user scrolls to the end.
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  height: _fadeHeight,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 150),
+                      opacity: (_scrollable && !_atBottom) ? 1 : 0,
+                      child: const _ScrollFade(top: false),
+                    ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 12, 22, 6),
             child: RepActionButton(
-              label: busy ? '준비 중' : '운동 시작',
+              label: widget.busy ? '준비 중' : '운동 시작',
               primary: true,
               height: 62,
-              onPressed: busy ? null : onStart,
+              onPressed: widget.busy ? null : widget.onStart,
             ),
           ),
         ],
@@ -227,18 +341,20 @@ class RepSettingsScreen extends StatelessWidget {
 
   Widget _order(bool value, String label) => Expanded(
     child: Semantics(
-      selected: settings.contractionFirst == value,
+      selected: widget.settings.contractionFirst == value,
       inMutuallyExclusiveGroup: true,
       child: Material(
-        color: settings.contractionFirst == value
+        color: widget.settings.contractionFirst == value
             ? RepTheme.selected
             : Colors.transparent,
         borderRadius: BorderRadius.circular(11),
         child: InkWell(
           borderRadius: BorderRadius.circular(11),
-          onTap: busy
+          onTap: widget.busy
               ? null
-              : () => onChange(settings.copyWith(contractionFirst: value)),
+              : () => widget.onChange(
+                  widget.settings.copyWith(contractionFirst: value),
+                ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 45),
             child: Padding(
@@ -249,7 +365,7 @@ class RepSettingsScreen extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: settings.contractionFirst == value
+                  color: widget.settings.contractionFirst == value
                       ? RepTheme.foreground
                       : RepTheme.muted,
                 ),
@@ -263,14 +379,18 @@ class RepSettingsScreen extends StatelessWidget {
 
   Widget _mode(WorkoutMode value, String label) => Expanded(
     child: Semantics(
-      selected: settings.mode == value,
+      selected: widget.settings.mode == value,
       inMutuallyExclusiveGroup: true,
       child: Material(
-        color: settings.mode == value ? RepTheme.selected : Colors.transparent,
+        color: widget.settings.mode == value
+            ? RepTheme.selected
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(11),
         child: InkWell(
           borderRadius: BorderRadius.circular(11),
-          onTap: busy ? null : () => onChange(settings.copyWith(mode: value)),
+          onTap: widget.busy
+              ? null
+              : () => widget.onChange(widget.settings.copyWith(mode: value)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 45),
             child: Padding(
@@ -281,7 +401,7 @@ class RepSettingsScreen extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: settings.mode == value
+                  color: widget.settings.mode == value
                       ? RepTheme.foreground
                       : RepTheme.muted,
                 ),
@@ -289,6 +409,25 @@ class RepSettingsScreen extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    ),
+  );
+}
+
+/// A subtle background→transparent gradient that fades the scroll edge,
+/// hinting there is more content beyond the fold.
+class _ScrollFade extends StatelessWidget {
+  const _ScrollFade({required this.top});
+
+  final bool top;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: top ? Alignment.topCenter : Alignment.bottomCenter,
+        end: top ? Alignment.bottomCenter : Alignment.topCenter,
+        colors: [RepTheme.background, RepTheme.background.withValues(alpha: 0)],
       ),
     ),
   );

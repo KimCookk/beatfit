@@ -46,10 +46,21 @@ Future<void> tapVisible(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+/// Use a tall viewport so the settings ListView lays out all of its items
+/// without the default 800x600 harness pushing controls off-screen (which
+/// makes `ensureVisible` + `tap` mis-hit). Mirrors reminder_mode_test.dart.
+void useTallViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1200, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 void main() {
   testWidgets(
     'preview, start, interruption, resume and stop preserve settings',
     (tester) async {
+      useTallViewport(tester);
       final platform = FakeWorkout();
       await tester.pumpWidget(RepBreathApp(platform: platform));
       await tester.pumpAndSettle();
@@ -217,6 +228,7 @@ void main() {
   testWidgets('audio failure returns to setup and allows a retry', (
     tester,
   ) async {
+    useTallViewport(tester);
     final platform = FakeWorkout()..failStart = true;
     await tester.pumpWidget(RepBreathApp(platform: platform));
     await tester.pumpAndSettle();
