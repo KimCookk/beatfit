@@ -238,8 +238,12 @@ class _PhaseLayout extends StatelessWidget {
       ),
     );
 
+    // The glow halo bleeds past the drawn 260pt ring, so the host box (and the
+    // number slot behind it) is widened by the glow padding on each side to
+    // keep the Stack from hard-clipping the bloom.
+    const ringBox = RepTheme.ringDiameter + RepTheme.ringGlowPadding * 2;
     final number = SizedBox(
-      height: 260,
+      height: ringBox,
       width: double.infinity,
       child: Stack(
         alignment: Alignment.center,
@@ -249,8 +253,8 @@ class _PhaseLayout extends StatelessWidget {
           if (showRing)
             Center(
               child: SizedBox(
-                width: RepTheme.ringDiameter,
-                height: RepTheme.ringDiameter,
+                width: ringBox,
+                height: ringBox,
                 child: _PhaseProgressRing(
                   active: ringActive,
                   phaseKey: ringPhaseKey,
@@ -383,46 +387,109 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
       animation: _controller,
       builder: (context, _) => CustomPaint(
         key: const ValueKey('phase-progress-ring'),
-        painter: _RingPainter(
-          progress: widget.active ? _controller.value : 0,
-          trackColor: RepTheme.ringTrack,
-          strokeWidth: RepTheme.ringStrokeWidth,
-        ),
+        painter: _RingPainter(progress: widget.active ? _controller.value : 0),
       ),
     ),
   );
 }
 
-/// Paints a background track circle plus a one-directional progress arc that
-/// starts at 12 o'clock (-π/2) and sweeps clockwise.
+/// Paints the neon-glow + neumorphic-depth progress dial: a recessed inner
+/// disc with a soft radial bowl and an edge-highlight lip, a shallow groove
+/// track, and a thick rounded lime arc with a blurred glow halo. The arc
+/// starts at 12 o'clock (-π/2), sweeps clockwise, and its sweep gradient flows
+/// bright→deep lime along the progress head.
 class _RingPainter extends CustomPainter {
-  const _RingPainter({
-    required this.progress,
-    required this.trackColor,
-    required this.strokeWidth,
-  });
+  const _RingPainter({required this.progress});
 
   final double progress;
-  final Color trackColor;
-  final double strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
-    final radius = (size.shortestSide - strokeWidth) / 2;
+    // Inset the drawn circle for the glow stroke AND the blur spread (≈3·sigma)
+    // so neither the thick stroke nor the halo clips against the box edge.
+    final radius =
+        (size.shortestSide - RepTheme.ringGlowStrokeWidth) / 2 -
+        RepTheme.ringGlowSigma * 3;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    // (a) Neumorphic inner disc — sits inside the arc with a small gap.
+    final discRadius = radius - RepTheme.ringStrokeWidth - 10;
+    if (discRadius > 0) {
+      final discRect = Rect.fromCircle(center: center, radius: discRadius);
+      // Radial bowl: lighter center → darker rim for a recessed-dial feel.
+      final disc = Paint()
+        ..style = PaintingStyle.fill
+        ..shader = const RadialGradient(
+          colors: [RepTheme.ringDiscColorCenter, RepTheme.ringDiscColorEdge],
+          stops: [0.0, 1.0],
+        ).createShader(discRect);
+      canvas.drawCircle(center, discRadius, disc);
+      // Soft inner shadow confined to the disc: transparent center → faint
+      // black rim deepens the bowl without muddying the number.
+      final innerShadow = Paint()
+        ..style = PaintingStyle.fill
+        ..shader = RadialGradient(
+          colors: const [Color(0x00000000), Color(0x40000000)],
+          stops: const [0.72, 1.0],
+        ).createShader(discRect);
+      canvas.drawCircle(center, discRadius, innerShadow);
+      // Edge-highlight lip just inside the disc edge — brighter at the top to
+      // read as a raised rim catching light.
+      final lipRadius = discRadius - 1;
+      final lip = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..shader = const SweepGradient(
+          colors: [
+            RepTheme.ringDiscHighlight,
+            Color(0x00FFFFFF),
+            Color(0x00FFFFFF),
+            RepTheme.ringDiscHighlight,
+          ],
+          stops: [0.0, 0.3, 0.7, 1.0],
+          transform: GradientRotation(-math.pi / 2),
+        ).createShader(Rect.fromCircle(center: center, radius: lipRadius));
+      canvas.drawCircle(center, lipRadius, lip);
+    }
+
+    // (b) Recessed outer track: a wider dark groove under the light track at
+    // the arc radius, so the unfilled portion looks gently sunken.
+    final groove = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = RepTheme.ringStrokeWidth + 4
+      ..color = RepTheme.ringGrooveColor;
+    canvas.drawCircle(center, radius, groove);
     final track = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..color = trackColor;
+      ..strokeWidth = RepTheme.ringStrokeWidth
+      ..color = RepTheme.ringTrack;
     canvas.drawCircle(center, radius, track);
 
+    // (c) Progress arc with glow. Skip entirely at 0% so paused/idle shows
+    // only the disc + track (the widget test asserts progress == 0 here).
     if (progress <= 0) return;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    // Lime-family sweep gradient aligned so its 0.0 stop sits at the arc start
-    // (12 o'clock, -π/2) and flows toward the arc head as progress grows.
+    const startAngle = -math.pi / 2;
+    final sweepAngle = 2 * math.pi * progress.clamp(0.0, 1.0);
+
+    // Glow halo first — blurred, lower-alpha lime bloom slightly thicker than
+    // the core, so the crisp arc reads as a glowing light source on top.
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = RepTheme.ringGlowStrokeWidth
+      ..strokeCap = StrokeCap.round
+      ..color = RepTheme.ringGlowColor.withValues(alpha: 0.55)
+      ..maskFilter = const MaskFilter.blur(
+        BlurStyle.normal,
+        RepTheme.ringGlowSigma,
+      );
+    canvas.drawArc(rect, startAngle, sweepAngle, false, glow);
+
+    // Crisp core arc — lime-family sweep gradient aligned so its 0.0 stop sits
+    // at the arc start (12 o'clock) and flows toward the head as progress grows.
     final arc = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
+      ..strokeWidth = RepTheme.ringStrokeWidth
       ..strokeCap = StrokeCap.round
       ..shader = const SweepGradient(
         colors: [RepTheme.ringGradientStart, RepTheme.ringGradientEnd],
@@ -430,14 +497,9 @@ class _RingPainter extends CustomPainter {
         endAngle: 2 * math.pi,
         transform: GradientRotation(-math.pi / 2),
       ).createShader(rect);
-    const startAngle = -math.pi / 2;
-    final sweepAngle = 2 * math.pi * progress.clamp(0.0, 1.0);
     canvas.drawArc(rect, startAngle, sweepAngle, false, arc);
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.progress != progress ||
-      old.trackColor != trackColor ||
-      old.strokeWidth != strokeWidth;
+  bool shouldRepaint(_RingPainter old) => old.progress != progress;
 }

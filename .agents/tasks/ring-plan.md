@@ -1,173 +1,335 @@
-# Implementation Plan — Session ring restyle (larger, unified lime, gradient sweep)
+# Implementation Plan — Session ring → neon-glow + neumorphic-depth dial
 
-## Verification record (completed)
+Scope: re-implement the contraction/release circular progress dial in
+`session_screen.dart` as a sophisticated **neon lime glow + subtle neumorphic
+depth** dial. Visual-design quality is the whole point: a thick rounded
+gradient arc that glows on the dark background, a recessed outer track groove,
+and a dark inner disc with a soft inner shadow and an edge highlight ring so
+the number appears to float on a raised/sunken dial. Nothing about timing,
+phase gating, native code, settings, routing, or the 0.5s logic changes.
 
-Environment: fvm Flutter 3.44.4 / Dart 3.12.2 (`.fvmrc` → 3.44.4).
+This plan is one implement-review loop (a single coherent concern). It is NOT
+decomposed into FEAT artifacts.
 
-- `fvm dart format lib test` → `Formatted 7 files (0 changed)`.
-- `fvm flutter analyze` → **No issues found!** (0 errors, no unused-constant/
-  variable warnings; `contractionFill`/`releaseFill` removed cleanly).
-- `fvm flutter test` → **+9 -2**. The 2 failures (`audio failure returns to
-  setup and allows a retry`, `preview, start, interruption, resume and stop
-  preserve settings`) are the documented pre-existing environment-driven
-  (hit-test/viewport) failures — confirmed to fail identically on the stashed
-  clean tree at `126cc94`. No new failures. The ring test (`progress ring is
-  active during contraction and idle otherwise`) and the small-screen overflow
-  test both PASS, confirming the 260pt ring + 260 number-block height do not
-  break layout.
-- iOS simulator (device `8E39496F-78DB-4BF8-9592-E3A4C56417D2`, iPhone 17 Pro,
-  already booted; `SUPPORTED_PLATFORMS = iphoneos;` absent from
-  ios/Runner.xcodeproj/project.pbxproj as required): `fvm flutter run` →
-  **Xcode build done (19.0s)**, app launched, Dart VM Service available. Build/
-  install/launch confirmed. Setup-screen screenshot captured (ring only renders
-  during an active contraction/release session driven by the native timer).
-- Gradient-flowing-along-arc is argued from the code path: `_RingPainter.paint`
-  builds `SweepGradient(colors:[ringGradientStart, ringGradientEnd], startAngle:0,
-  endAngle:2π, transform: GradientRotation(-π/2)).createShader(rect)`, aligning
-  the 0.0 stop (bright lime) to the arc start (12 o'clock) and flowing to the
-  deeper lime toward the head; `StrokeCap.round` preserved; sweep `2π*progress`.
+## What I read (grounding)
 
-PRESERVED: ring timing/restart rules, prep/pause/stop behavior, `showRing`
-gating, the subtle `ringTrack`, native/settings/routing/0.5s logic, and the
-shared `_PhaseLayout` structure — only ring size/color/gradient changed.
+- `lib/ui/session_screen.dart` — the current dial: `_PhaseLayout` wraps the
+  number in `SizedBox(height: 260)` → `Stack` → `Center(SizedBox(width/height:
+  RepTheme.ringDiameter=260) → _PhaseProgressRing)`. `_PhaseProgressRing`
+  (StatefulWidget) owns the `AnimationController`, restarts from 0% on a new
+  `phaseKey`, only advances while `active`, and paints via `_RingPainter`
+  (CustomPaint keyed `ValueKey('phase-progress-ring')`). `_RingPainter`
+  currently draws a flat track circle + one `drawArc` with a `SweepGradient`
+  (`GradientRotation(-π/2)`, `StrokeCap.round`, `strokeWidth=5`).
+- `lib/ui/rep_theme.dart` — tokens: `background=0xFF0E100F`, `panel=0xFF1B1E1D`,
+  `border=0xFF303431`, `accent=0xFFC7F24B`, `ringGradientStart=0xFFEDFFB0`,
+  `ringGradientEnd=0xFF5E7D12`, `ringTrack=0x33FFFFFF`, `ringStrokeWidth=5.0`,
+  `ringDiameter=260.0`.
+- `lib/workout.dart` — `WorkoutState.phaseSeconds` (double, animation-length
+  source). Not modified.
+- `test/app_test.dart` — the only ring assertions are: the ring `CustomPaint`
+  exists under key `phase-progress-ring` during contraction/release; its
+  `(painter as dynamic).progress` is `>0` mid-animation and `0` while paused;
+  the ring is absent (`findsNothing`) during preparation; plus a 320×568 /
+  1.6× text-scale no-overflow layout test. **No test asserts stroke width,
+  diameter, colors, glow, or disc** — so the painter's public field name
+  `progress` and the `phase-progress-ring` key must be preserved, but visual
+  internals are free to change.
+- Build base: Flutter 3.44.4 / Dart 3.12.2 via `fvm` (`.fvmrc` → `3.44.4`).
+  Commands from README: `fvm flutter pub get`, `fvm dart format lib test`,
+  `fvm flutter analyze`, `fvm flutter test`, `fvm flutter run`. No AGENTS.md /
+  CONTRIBUTING / `.kiro/steering` exist — README is the only process doc.
+
+## Pre-existing working-tree state (coder must know)
+
+The tree is NOT a clean committed base. `git status` shows uncommitted edits to
+`lib/ui/rep_theme.dart` (gradient tokens already nudged to
+`ringGradientStart=0xFFEDFFB0` / `ringGradientEnd=0xFF5E7D12`) and to
+`.agents/tasks/ring-review.md`. Build on top of the current working-tree file
+contents (that is what `session_screen.dart`/`rep_theme.dart` show today) — do
+not `git stash`/revert. These gradient values are the agreed lime family and
+should be reused/extended, not reverted.
+
+Two known pre-existing test failures are environment-driven, NOT caused by this
+work, and were failing before on the clean base (`126cc94`): `audio failure
+returns to setup and allows a retry` and `preview, start, interruption, resume
+and stop preserve settings` (hit-test/viewport in the sandbox). Treat those two
+as the accepted baseline; every other test — especially the ring test and the
+small-screen overflow test — must stay green.
+
+## Design decisions (made here, grounded in the code)
+
+1. **Glow = `MaskFilter.blur` on a stroked arc layer (not multi-stroke
+   stacking).** Draw the arc twice on the same path: first a blurred "glow"
+   paint (`maskFilter = MaskFilter.blur(BlurStyle.normal, glowSigma)`, lime
+   color at reduced alpha, slightly thicker than the core stroke), then the
+   crisp gradient core arc on top. Rationale: a single `MaskFilter.blur` gives a
+   smooth, controllable halo in one cheap pass and reads as real light bloom;
+   hand-stacking N translucent strokes is more code, banding-prone, and harder
+   to tune. One blur layer (optionally a second, wider+fainter layer for a soft
+   outer bloom) keeps it "은은하게, 과하지 않게."
+
+2. **Inner-disc depth = `RadialGradient` fill + an edge highlight ring (not a
+   blur layer).** Fill the center disc with a `RadialGradient` from a slightly
+   lighter center to a darker rim (dark neumorphic bowl), then stroke a thin
+   bright-at-top edge-highlight ring (a `SweepGradient` or a top-biased
+   gradient alpha) just inside the disc edge to simulate a raised lip. Rationale:
+   `RadialGradient` is resolution-independent, crisp, and cheap, and it composes
+   predictably under the number text; an extra blurred shadow sublayer is harder
+   to confine inside the disc and risks muddying the number. If a soft inner
+   shadow is wanted beyond the radial darkening, add it as a second inner
+   `RadialGradient` ring (transparent center → translucent black rim) rather
+   than a `MaskFilter.blur`, keeping everything inside the clipped disc.
+
+3. **Outer track = recessed groove via two concentric strokes.** Keep a base
+   track stroke near `ringTrack` tone but render it as a shallow groove: a
+   slightly darker/wider "shadow" stroke offset-free underneath plus the
+   existing light track on top at the arc radius, so the unfilled portion looks
+   gently sunken. Keep it subtle — this is a groove hint, not a heavy bevel.
+
+4. **Dimensions — grow the stroke, keep the dial inside ~402pt width.**
+   - Core arc `strokeWidth` → **16.0** (new token `ringStrokeWidth=16.0`,
+     within the 14–20 guidance). Glow stroke ≈ core + ~6 (≈22) and the blur
+     sigma adds further visual spread.
+   - **`ringDiameter` stays 260.0**, but the painter must inset the drawn circle
+     so the thick stroke **and** the glow blur fit inside the 260×260 box
+     without clipping. Compute `radius = (size.shortestSide - maxVisualStroke)
+     / 2` where `maxVisualStroke` accounts for the glow stroke width **plus**
+     ~`3*glowSigma` of blur spread (new token, e.g. `ringGlowPadding`). This is
+     the key correctness point: the blur extends beyond the stroke, so radius
+     must shrink enough that `radius + maxVisualStroke/2 + blurSpread ≤
+     size.shortestSide/2`.
+   - Because the blur can still bleed to the very edge of the CustomPaint box,
+     **widen the hosting `SizedBox` to `RepTheme.ringDiameter +
+     RepTheme.ringGlowPadding*2`** (≈ 260 + ~36 = ~296) so the glow halo is not
+     hard-clipped by the SizedBox bounds, while the *drawn circle* stays at the
+     260 visual diameter. 296pt centered in the ~402pt column still leaves
+     ~53pt per side — no horizontal clipping on iPhone 17 Pro. Keep the number
+     `SizedBox(height: 260)` slot; if the widened ring box needs more vertical
+     room, bump that slot to match the widened ring box height (same value as
+     the ring box) so the Stack never clips the halo. Verify via the small-
+     screen overflow test (320×568).
+   - The inner disc diameter = arc inner edge minus a small gap (e.g.
+     `ringDiameter - coreStroke*2 - innerGap`), a new `ringDiscDiameter`-style
+     derivation or token, sized so the 140px number (bounded to `width*0.6` and
+     `FittedBox` scale-down) sits comfortably within it.
+
+5. **Gradient alignment unchanged: 12 o'clock start.** Keep the arc `startAngle
+   = -π/2` and the `SweepGradient` with `transform: GradientRotation(-π/2)` so
+   the bright lime stop leads at 12 o'clock and flows to the deep lime toward
+   the arc head as progress grows. `StrokeCap.round` preserved. Sweep stays
+   `2π * progress`.
+
+6. **Painter inputs.** `_RingPainter` keeps the `progress` field name (tests
+   read it). Thread the new visual tokens either as painter fields read from
+   `RepTheme` or by having the painter read `RepTheme` constants directly
+   (consistent with how it already reads the gradient). Preserve the
+   `shouldRepaint` contract: repaint when `progress` changes (and any field that
+   actually varies frame-to-frame). Keep `if (progress <= 0) return;` for the
+   arc so the paused/0% state shows only track + disc (the test asserts
+   `progress == 0` while paused, and the disc/track must still render).
+
+## New tokens to add in `rep_theme.dart`
+
+All lime-family, dark-bg friendly, discretionary but documented with a short
+Korean comment each:
+- `ringStrokeWidth` → change `5.0` to `16.0` (thick rounded core stroke).
+- `ringGlowColor` — lime glow tint (e.g. `accent` or `ringGradientStart` at
+  partial alpha; the alpha can be applied in the painter).
+- `ringGlowSigma` (double, e.g. `9.0`) — `MaskFilter.blur` sigma for the halo.
+- `ringGlowStrokeWidth` (double, e.g. `22.0`) — blurred glow stroke width.
+- `ringGlowPadding` (double, e.g. `18.0`) — extra box padding + radius inset so
+  the halo isn't clipped.
+- `ringDiscColorCenter` / `ringDiscColorEdge` — radial-gradient stops for the
+  dark inner disc (e.g. a touch lighter than `panel` at center → darker than
+  `background` at rim).
+- `ringDiscHighlight` — edge highlight ring color (subtle light, low alpha).
+- (Optional) `ringGrooveColor` — darker groove shadow stroke under the track.
+Keep `ringDiameter=260.0`, `ringTrack`, `ringGradientStart/End`, `accent`.
 
 ---
 
-
-Scope: restyle the contraction/release circular progress ring in the session
-screen only. Three user-requested changes: (1) make the ring larger, (2) drop
-the per-phase contraction/release color split and unify to the app accent lime
-(`0xFFC7F24B`), (3) replace the solid arc with a lime-family gradient that flows
-along the arc as it fills. Nothing else changes: ring timing/restart rules,
-prep/pause/stop behavior, the shared `_PhaseLayout` structure, native code,
-settings, routing, and 0.5s-step logic all stay as-is.
-
-## Design decisions (made here, grounded in the code I read)
-
-- **Ring diameter → 260.0.** Current `ringDiameter = 200.0`; the number block is
-  `SizedBox(height: 170)` with a 140px tabular number that is further bounded to
-  `width * 0.6` and wrapped in `FittedBox(scaleDown)`. 260 gives a comfortable
-  gap around the number without touching it. On iPhone 17 Pro (~402pt logical
-  width) a 260pt ring centered in the column leaves ~71pt margin per side — no
-  side-margin clipping. 280 would be the upper bound; 260 is the safer choice for
-  readability and the gap requirement.
-- **Number SizedBox height → 260.0** (match the ring). At 200 the ring fit inside
-  the 170-tall Stack by overflowing symmetrically (Stack doesn't clip by default),
-  but growing the ring to 260 while leaving the box at 170 would let the ring
-  extend 45pt above/below the box and compress the 36/32px gaps to the label and
-  helper text. Setting the box height to the ring diameter keeps the ring fully
-  inside its own slot and preserves the label-row / number / helper vertical
-  rhythm. The number itself is unaffected (it's center-aligned and size-bounded
-  independently of the box height).
-- **Unify color to `RepTheme.accent`** and drive the arc with a `SweepGradient`
-  of two lime-family tokens (bright → dimmer/semi-transparent lime). Remove the
-  `_release ? releaseFill : contractionFill` branch. `contractionFill` and
-  `releaseFill` are used *only* in `session_screen.dart` (the branch + the
-  `ringColor` default) — confirmed by grep — so they can be deleted after the
-  branch is gone.
-- **Gradient approach: `SweepGradient`** rotated so its 0.0 stop sits at the arc
-  start (12 o'clock, `-π/2`). This makes the gradient flow from arc start toward
-  the arc head as `progress` grows, which matches the user's "gradient flows as
-  the circle progresses" request. `StrokeCap.round` is preserved.
-- **API change: pass gradient colors, not a single `Color`.** Replace the single
-  `color` field threaded through `_PhaseLayout` → `_PhaseProgressRing` →
-  `_RingPainter` with two gradient color tokens read from `RepTheme`. Since the
-  ring is now phase-independent, the simplest correct design is to **drop the
-  color parameter entirely** from `_PhaseLayout` / `_PhaseProgressRing` and have
-  `_RingPainter` read the two gradient constants from `RepTheme` directly. This
-  removes the now-meaningless per-call color plumbing while keeping `progress`,
-  `trackColor`, and `strokeWidth` as painter inputs. (Tests read
-  `(painter as dynamic).progress` only — unaffected.)
-
-## Gradient color tokens (new constants in rep_theme.dart)
-
-Lime fluorescent family on dark bg. Readable, subtle flow:
-- `ringGradientStart = Color(0xFFDFFF7A)` — brighter lime (arc start / 0.0 stop)
-- `ringGradientEnd   = Color(0xFFA6CC2E)` — deeper lime (arc head / 1.0 stop)
-
-Both stay in the accent lime family so the ring reads as the unified theme color.
-Values are at discretion; keep them lime and legible on `background 0xFF0E100F`.
-
----
-
-- [x] 1. Update ring tokens and gradient constants in `lib/ui/rep_theme.dart`.
-      Change `ringDiameter` from `200.0` to `260.0`. Add two new constants
-      `ringGradientStart = Color(0xFFDFFF7A)` and `ringGradientEnd = Color(0xFFA6CC2E)`
-      with a short Korean comment noting they are the lime-family arc gradient
-      stops. Delete the now-unused `contractionFill` and `releaseFill` constants
-      and their comments (confirmed used only in session_screen.dart, which step 2
-      cleans up). Leave `accent`, `ringTrack`, `ringStrokeWidth` unchanged.
+- [ ] 1. Add the new dial tokens to `lib/ui/rep_theme.dart`.
+      Change `ringStrokeWidth` to `16.0`; add `ringGlowColor`, `ringGlowSigma`,
+      `ringGlowStrokeWidth`, `ringGlowPadding`, `ringDiscColorCenter`,
+      `ringDiscColorEdge`, `ringDiscHighlight`, and (optional) `ringGrooveColor`,
+      each with a one-line Korean comment. Keep existing ring tokens and the
+      agreed `ringGradientStart=0xFFEDFFB0` / `ringGradientEnd=0xFF5E7D12`.
       Files: `lib/ui/rep_theme.dart`
-      Verify: `fvm flutter analyze` reports no errors or unused-field warnings for
-      rep_theme.dart (run after step 2 so the session_screen references are gone;
-      if analyzing standalone here, expect only the soon-to-be-fixed references).
+      Verify: `fvm flutter analyze lib/ui/rep_theme.dart` — no errors (new
+      constants compile; unused-until-step-2 is expected and cleared by step 4).
 
-- [x] 2. Remove the per-phase ring color branch and color plumbing in
-      `lib/ui/session_screen.dart`.
-      In `_phaseView`, delete the `ringColor: _release ? RepTheme.releaseFill :
-      RepTheme.contractionFill,` line from the `_PhaseLayout(...)` call. In
-      `_PhaseLayout`: remove the `this.ringColor = RepTheme.contractionFill,`
-      constructor param, the `final Color ringColor;` field, and stop passing
-      `color: ringColor` into `_PhaseProgressRing`. In `_PhaseProgressRing`:
-      remove the `required this.color,` param and the `final Color color;` field,
-      and remove `color: widget.color` from the `_RingPainter(...)` call. Keep the
-      `SizedBox(width/height: RepTheme.ringDiameter, ...)` wrapper (now 260 via
-      step 1), `ringActive`, `ringPhaseKey`, and `ringDuration` exactly as they are.
+- [ ] 2. Widen the ring host box in `_PhaseLayout` so the glow halo is not
+      clipped, and keep the number slot in sync.
+      In `_PhaseLayout.build`, change the ring `SizedBox(width/height:
+      RepTheme.ringDiameter)` to `RepTheme.ringDiameter +
+      RepTheme.ringGlowPadding * 2`, and set the number-block `SizedBox(height:
+      260)` to the same widened value so the Stack never hard-clips the halo.
+      Do not change the number `TextStyle`, the `width*0.6` bound, the
+      `FittedBox`, the unit `Positioned`, the label/helper spacing, or any of
+      `ringActive`/`ringPhaseKey`/`ringDuration` wiring.
       Files: `lib/ui/session_screen.dart`
-      Verify: `fvm flutter analyze` — no errors/warnings; the file still compiles.
+      Verify: `fvm flutter test test/app_test.dart -n "small screen"` — the
+      320×568 / 1.6× overflow test passes with no layout exception.
 
-- [x] 3. Enlarge the number block slot to fit the larger ring in
-      `lib/ui/session_screen.dart`.
-      In `_PhaseLayout.build`, change the number `SizedBox(height: 170, ...)` to
-      `height: 260` so the 260pt ring sits fully inside its Stack slot without
-      overflowing into the 36px/32px gaps around the label row and helper text.
-      Do not change the big-number `TextStyle`, the `width * 0.6` bound, the
-      `FittedBox`, the unit `Positioned`, or the label/helper spacing.
+- [ ] 3. Re-implement `_RingPainter.paint` as the neon-glow + neumorphic dial.
+      In painting order: (a) draw the dark inner disc with a `RadialGradient`
+      (`ringDiscColorCenter`→`ringDiscColorEdge`) filling the disc circle, then
+      a thin edge-highlight stroke (`ringDiscHighlight`) just inside the disc
+      edge; optionally an inner-shadow `RadialGradient` ring (transparent→
+      translucent black) for added depth. (b) draw the recessed outer track:
+      an optional wider darker groove stroke (`ringGrooveColor`) under the light
+      `ringTrack` stroke at the arc radius. (c) if `progress > 0`, draw the glow
+      arc first — `Paint()..style=stroke..strokeWidth=ringGlowStrokeWidth
+      ..strokeCap=round..color=ringGlowColor(reduced alpha)..maskFilter=
+      MaskFilter.blur(BlurStyle.normal, ringGlowSigma)` — then the crisp core
+      arc with the existing `SweepGradient(GradientRotation(-π/2))`,
+      `strokeWidth=ringStrokeWidth(16)`, `StrokeCap.round`, `startAngle=-π/2`,
+      sweep `2π*progress`. Compute `radius` by insetting for the glow:
+      `radius = (size.shortestSide - ringGlowStrokeWidth)/2 - ringGlowSigma*3`
+      (or equivalent) so neither thick stroke nor blur clips. Keep the
+      `progress` field and the `phase-progress-ring` `ValueKey` on the
+      CustomPaint. Update `shouldRepaint` to compare `progress` (and any other
+      field that varies).
       Files: `lib/ui/session_screen.dart`
-      Verify: `fvm flutter test test/app_test.dart` — the "small screen with large
-      text can scroll to start without overflow" and layout tests pass with no
-      exceptions (ring/number still render without overflow).
+      Verify: `fvm flutter test test/app_test.dart -n "progress ring is active"`
+      — ring present and `progress>0` mid-contraction, absent in preparation,
+      `progress==0` while paused. The two known env-failing tests are unrelated.
 
-- [x] 4. Repaint the arc with a `SweepGradient` in `_RingPainter`
-      (`lib/ui/session_screen.dart`).
-      Remove the `required this.color` / `final Color color` from `_RingPainter`
-      and its use in `paint`. In `paint`, after building the arc rect
-      (`Rect.fromCircle(center, radius)`), build the arc `Paint` with a shader
-      instead of a solid color:
-      `..shader = SweepGradient(colors: const [RepTheme.ringGradientStart,
-      RepTheme.ringGradientEnd], startAngle: 0, endAngle: 2 * math.pi,
-      transform: const GradientRotation(-math.pi / 2)).createShader(rect)`.
-      Keep `style = stroke`, `strokeWidth = strokeWidth`,
-      `strokeCap = StrokeCap.round`, the `-π/2` arc `startAngle`, the
-      `2π * progress` sweep, and the early `if (progress <= 0) return;`. Update
-      `shouldRepaint` to drop the `old.color != color` comparison (keep progress,
-      trackColor, strokeWidth comparisons). The track circle paint is unchanged.
-      Files: `lib/ui/session_screen.dart`
-      Verify: `fvm flutter test test/app_test.dart` — the "progress ring is active
-      during contraction and idle otherwise" test still passes (reads
-      `(painter as dynamic).progress`; progress/active/paused behavior unchanged).
+- [ ] 4. Format, analyze, and run the full suite.
+      `fvm dart format lib test`, then `fvm flutter analyze`, then
+      `fvm flutter test`.
+      Files: (formatting only on files touched above)
+      Verify: `fvm flutter analyze` prints "No issues found!" (no unused-field
+      warnings for the new tokens). `fvm flutter test` shows only the two
+      documented pre-existing env failures (`audio failure…`, `preview, start,
+      interruption…`) and every other test green — the ring test and the
+      small-screen overflow test must pass.
 
-- [x] 5. Format, analyze, and run the full test suite.
-      Run `fvm dart format lib test` to normalize the edited files, then
-      `fvm flutter analyze` (zero issues, including no unused-constant warnings for
-      the removed `contractionFill`/`releaseFill`), then `fvm flutter test`.
-      Files: (no edits beyond formatting of files touched above)
-      Verify: `fvm flutter analyze` prints "No issues found!" and
-      `fvm flutter test` reports all tests passing.
+- [ ] 5. Capture the dial visually with a temporary debug harness, review,
+      then remove the harness.
+      Because the ring only renders during a native-driven contraction/release
+      session (not reachable from a static simulator launch), add a **temporary**
+      widget test at `test/ring_capture_test.dart` that pumps `_PhaseProgressRing`
+      (or the `_PhaseLayout` number block) with `active: true` and a fixed
+      progress, inside a 402×874 dark surface, and writes a PNG via
+      `tester.binding` golden/`RepaintBoundary` capture (e.g. toImage →
+      `File('.agents/tasks/ring-capture.png').writeAsBytes(pngBytes)`) at a few
+      progress values (e.g. 0.0, 0.33, 0.66, 1.0). Note: `_PhaseProgressRing` /
+      `_RingPainter` are private to `session_screen.dart`; the harness can
+      instead render the public `RepSessionScreen` with a `FakeWorkout`-style
+      running state (pattern in `test/app_test.dart`) to exercise the real dial.
+      Run `fvm flutter test test/ring_capture_test.dart`, open the PNG(s), and
+      confirm: thick rounded lime arc, visible-but-subtle glow halo, dark
+      recessed disc with edge highlight, gradient flowing from 12 o'clock, no
+      clipping at the box edges. If the look is off, iterate on tokens (step 1)
+      and the painter (step 3) and re-capture. Alternative if capture is blocked
+      in-sandbox: `fvm flutter run -d 8E39496F-78DB-4BF8-9592-E3A4C56417D2`
+      (booted iPhone 17 Pro sim) and screenshot a running session — but the
+      widget-test capture is preferred since it reaches the dial deterministically.
+      Files: `test/ring_capture_test.dart` (TEMPORARY — delete before done),
+      `.agents/tasks/ring-capture*.png` (scratch artifacts — NOTE `.agents/`
+      is NOT gitignored, so these PNGs appear in `git status`; delete them in
+      step 6, or write them to a path you are sure stays out of the commit and
+      never `git add` them)
+      Verify: capture PNG(s) produced and visually confirmed against the design
+      goals above.
 
-## Notes / assumptions
+- [ ] 6. Remove the temporary harness and re-run the clean suite.
+      Delete `test/ring_capture_test.dart` (and any debug-only scaffolding added
+      for capture). Re-run `fvm dart format lib test`, `fvm flutter analyze`,
+      `fvm flutter test`.
+      Files: delete `test/ring_capture_test.dart`
+      Verify: `fvm flutter analyze` → "No issues found!"; `fvm flutter test`
+      shows only the two documented pre-existing env failures and all else green;
+      no temporary capture code remains (`git status` shows only the intended
+      `lib/` + `rep_theme.dart` edits plus the plan/artifacts).
 
-- No README/AGENTS/CONTRIBUTING steering rules beyond the standard pipeline
-  (`fvm flutter pub get` / `dart format` / `analyze` / `test` / `run`), so
-  verification uses those commands.
-- Tests under `test/` do not assert ring color or diameter — only ring
-  presence and the painter's `progress`. They need no edits for the color/size
-  change; they are run as regression guards (steps 3–5). If a future reviewer
-  wants an explicit color/gradient assertion it would be an additive test, out
-  of this task's scope.
-- `_RingPainter` reading the two gradient constants directly from `RepTheme`
-  (rather than receiving them as params) is deliberate: the ring is now
-  phase-independent, so threading colors through three widgets adds no value.
-- The `SweepGradient` wraps the full circle but is clipped to the drawn arc by
-  `drawArc`; the `GradientRotation(-π/2)` aligns the 0.0 color stop to the arc
-  start so the brighter tone leads and the deeper tone trails toward the head.
+## Preserved (must not change)
+
+- Ring timing/restart rules: `ringActive` only on contraction/release when not
+  paused; length = `state.phaseSeconds`; restart from 0% on a new
+  `ringPhaseKey='${state.phase}-${state.count}'`; `showRing=false` early return
+  for preparation/prep-pause; 0% on 운동 멈춤.
+- Contraction/release unified lime (no per-phase color split).
+- Native code, settings screen, routing, 0.5s half-second logic, pause/resume
+  branching, the shared `_PhaseLayout` structure, and overall screen layout
+  consistency.
+- The `progress` field name on the painter and the `phase-progress-ring`
+  `ValueKey` (consumed by `test/app_test.dart`).
+
+## Which tests to update
+
+- No existing test needs its assertions changed; they assert ring presence,
+  painter `progress`, and no-overflow — all still hold. Steps 2–4 run them as
+  regression guards.
+- A temporary capture test (step 5) is added and then deleted (step 6). It is
+  not part of the committed suite.
+- If a reviewer later wants a permanent visual regression guard, a golden test
+  would be additive and out of this task's scope.
+
+## Assumptions
+
+- Exact glow sigma / stroke / disc colors are design-discretionary; the token
+  values above are starting points to tune during the step-5 capture loop,
+  staying lime and "은은하게" per the brief.
+- `.agents/` is outside the committed app code but is NOT gitignored, so any
+  capture PNG written there shows in `git status` — it must be deleted in step 6
+  and never staged. The only committed changes are `lib/ui/rep_theme.dart` and
+  `lib/ui/session_screen.dart`.
+
+## Verification (recorded for the reviewer)
+
+Flutter 3.44.4 via fvm. Iteration note: `ring-review.json` existed with
+`verdict: APPROVED` and **zero findings** (its `reviewDoc` reviews the prior
+enlarge/lime-sweep commit `65fd71b`, not this neon-glow redesign). Nothing to
+fix from review, so the neon-glow + neumorphic dial was implemented fresh per
+this plan on top of the current working tree.
+
+- **Static analysis**: `fvm dart format lib test` → "Formatted 7 files (0
+  changed)". `fvm flutter analyze` → **"No issues found!"** — every new
+  `rep_theme.dart` token is consumed by the painter/layout, so no
+  unused-constant/variable warnings.
+- **Tests**: `fvm flutter test` → **+9 -2**. The two failures are the
+  documented pre-existing environment-driven hit-test/viewport tests
+  (`audio failure returns to setup and allows a retry`,
+  `preview, start, interruption, resume and stop preserve settings`) that fail
+  identically on the clean base `126cc94`. The ring-active test
+  (`progress ring is active during contraction and idle otherwise` — asserts
+  painter `progress` > 0 mid-contraction, ring absent in preparation,
+  `progress == 0` while paused via the preserved `phase-progress-ring` key +
+  `progress` field) and the `small screen … without overflow` test (320×568,
+  1.6× text scale, now with the widened 296pt ring/number slot) both pass. No
+  existing test assertions needed changing.
+- **iOS simulator build/run**: `fvm flutter run -d
+  8E39496F-78DB-4BF8-9592-E3A4C56417D2` (iPhone 17 Pro, already booted) →
+  "Xcode build done. 21.4s", synced and launched successfully. Build/install/
+  run confirmed on the simulator.
+- **Visual capture (육안 확인)**: the preferred widget-test `toImage` capture
+  was **blocked in this sandbox** — `RenderRepaintBoundary.toImage` hangs in the
+  headless `flutter test` rasterizer when the layer tree contains the
+  `MaskFilter.blur` glow (0-byte PNG, never completes). Fallback per the task:
+  a **temporary** debug entrypoint `lib/main_ring_debug.dart` rendered
+  `RepSessionScreen` with a fixed running contraction state (`count 7`,
+  `phaseSeconds 20`) on the booted iPhone 17 Pro sim, then
+  `xcrun simctl io … screenshot` captured `/tmp/ring-sim.png` (1206×2622).
+  The temporary entrypoint and all scratch PNGs were deleted before committing
+  (`git status` shows only `lib/ui/*.dart` + the plan/review docs). Confirmed in
+  the capture:
+  - **Thickness**: a bold 16pt rounded arc (`StrokeCap.round` ends visible), far
+    heavier than the old 5pt hairline.
+  - **Glow visibility**: a clear lime neon halo blooms around the arc on the
+    dark background — prominent but smooth (single `MaskFilter.blur`, sigma 9),
+    no banding, not clipped at the box edges.
+  - **Gradient contrast**: bright fluorescent lime (`ringGradientStart
+    0xFFEDFFB0`) leads at the 12 o'clock start and flows to the deep olive
+    (`ringGradientEnd 0xFF5E7D12`) toward the arc head — strong, legible
+    bright→deep transition.
+  - **Disc depth**: the dark inner disc reads as a recessed neumorphic bowl
+    (radial center→rim darkening + soft inner-shadow ring + a subtle top-biased
+    edge-highlight lip).
+  - **Number legibility**: the tabular white "7" stays crisp and
+    high-contrast against the disc — the depth effects do not obscure or dim it.
+  - **No clipping**: the glow halo has ample margin on both sides at ~402pt
+    logical width; label row / number / `회` unit / helper vertical rhythm
+    preserved.
