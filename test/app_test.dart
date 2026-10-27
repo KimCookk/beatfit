@@ -115,6 +115,32 @@ void main() {
     expect(find.text('재개'), findsOneWidget);
   });
 
+  testWidgets('pausing during preparation stays on the preparation screen', (
+    tester,
+  ) async {
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    await tapVisible(tester, '운동 시작');
+    platform.state.value = const WorkoutState(
+      status: WorkoutStatus.preparing,
+      phase: 'preparation',
+      remaining: 10,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('10'), findsOneWidget);
+    platform.state.value = const WorkoutState(
+      status: WorkoutStatus.paused,
+      phase: 'preparation',
+      remaining: 9,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('운동 멈춤'), findsNothing);
+    expect(find.text('준비'), findsOneWidget);
+    expect(find.text('9'), findsOneWidget);
+    expect(find.text('재개'), findsOneWidget);
+  });
+
   testWidgets('audio failure returns to setup and allows a retry', (
     tester,
   ) async {

@@ -1,0 +1,31 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Task 1 + Task 2 (pause/resume 경로 한 쌍). (1) 준비 단계 일시정지를 '운동 멈춤' 화면 대신 준비 화면에서 표현하도록 session_screen.dart 변경(Dart 전용 — 네이티브는 이미 pausedRemaining으로 남은 초 재개 지원). (2) 수축·이완 재개 시 고정 3초 준비 카운트다운을 네이티브 resume()에 삽입(iOS prepare(3) / Android else 3), 준비 재개 분기는 보존, 회차 불변식 유지. 두 Task는 같은 pause/resume 코드 경로를 공유하므로 한 feature로 묶음. 설계 '변경 파일 목록'·Task 1/Task 2 절의 코드 스니펫을 verbatim 기준으로 적용.",
+  "status": "completed",
+  "steps": [
+    "먼저 .agents/tasks/design.md의 'Task 1'·'Task 2' 절과 context.json을 읽는다. 네이티브는 이미 준비 재개(pausedInPreparation→prepare(pausedRemaining))를 지원하므로 Task 1은 Dart UI만, Task 2는 네이티브 else 분기만 바꾼다.",
+    "ios/Runner/AppDelegate.swift의 RepAudio.resume(): else 가지 `status = \"running\"; playPhase()`를 `prepare(3)`으로 바꾼다. `if pausedInPreparation { prepare(pausedRemaining) } else { prepare(3) }` 형태(설계 Task 2 iOS 스니펫 verbatim). 준비 재개 분기·guard·activate()는 그대로.",
+    "android/app/src/main/kotlin/io/github/kimcookk/rep_breath/WorkoutService.kt의 RepAudio.resume(): `beginWhenVoiceReady(if (pausedInPreparation) pausedRemaining else 0)`의 `else 0`을 `else 3`으로 바꾼다. generation++·guard 그대로. iOS와 1:1(NFR-1).",
+    "lib/ui/session_screen.dart: getter `_inPreparationContext => _preparing || (_paused && state.phase == 'preparation')`를 추가한다.",
+    "같은 파일 `_assetState`를 _inPreparationContext가 _paused를 선점하도록 재정렬: _inPreparationContext ? 'preparation' : _paused ? 'paused' : _release ? 'release' : 'contraction' (설계 Task 1 스니펫 verbatim).",
+    "같은 파일 glow 세로 위치식을 `(_inPreparationContext || _paused ? 0.489 : 0.474)`로 치환한다(값 결과는 기존과 동일, 크기만 준비-일시정지에서 388로 바뀜 — 의도).",
+    "같은 파일 `_phaseView`의 준비 분기 조건을 `if (_preparing)` → `if (_inPreparationContext)`로 바꾸고, 준비-일시정지일 때(`_paused`) 라벨은 '준비' 유지(‘준비 카운트 다운’ 라벨 없음), semanticsLabel '준비 일시정지, 남은 N초', helper '일시정지 · 재개하면 이어서 시작해요'로 분기한다(설계 _phaseView 스니펫 verbatim). 일반 _PhaseLayout의 '운동 멈춤' 라벨은 수축·이완 일시정지에만 도달하도록 둔다.",
+    "lib/main.dart는 변경하지 않는다(onPauseOrResume가 status만 보고 pause/resume 호출 — 설계 검증됨).",
+    "test/app_test.dart에 Task 1 위젯 테스트를 추가한다: FakeWorkout로 status=preparing·remaining=10 주입 후 status=paused·phase='preparation'·remaining=9 주입 → find.text('운동 멈춤') findsNothing, find.text('준비')·find.text('9') findsOneWidget, '재개' 버튼 존재. 기존 'shows native count and phase' 케이스의 paused/release=운동 멈춤 단언은 phase=='release'라 그대로 통과해야 함(회귀 없음)."
+  ],
+  "acceptance_criteria": [
+    "준비 카운트다운(remaining>0) 중 일시정지 시 세션 화면이 '운동 멈춤'이 아닌 준비 화면 표현 유지(AC-1.1): app_test 신규 케이스에서 find.text('운동 멈춤') findsNothing, find.text('준비') findsOneWidget.",
+    "준비-일시정지에서 '9' 등 보존된 남은 초가 표시되고 '재개' 버튼으로 제어됨(AC-1.2/1.3): 신규 케이스 통과.",
+    "iOS resume()은 else에서 prepare(3), Android resume()은 else 3으로 수축·이완 재개 시 3초 준비 카운트다운을 수행하며 준비 재개 분기(pausedInPreparation)는 보존된다(AC-2.2/2.3/2.5): 코드 경로 리뷰.",
+    "기존 app_test의 release=운동 멈춤·재개 케이스가 회귀 없이 통과(AC-2.1 불변).",
+    "fvm flutter analyze 0 errors, fvm flutter test에서 신규/기존 Dart 테스트 통과(환경적 뷰포트 실패는 새로 깨지 않음)."
+  ],
+  "verification": [
+    "cd <worktree> && fvm flutter analyze  (0 errors)",
+    "fvm flutter test test/app_test.dart  (신규 Task 1 케이스 통과, 기존 케이스 불변)",
+    "네이티브 3초 선행 타이밍은 위젯 테스트 불가(NFR-6) → iOS/Android resume() 코드 경로를 리뷰하고, 가능하면 시뮬레이터 육안 확인 결과를 findings에 기록(한계 명시)."
+  ],
+  "blocked_reason": null,
+  "findings": "구현 완료(Task1 Dart + Task2 네이티브). 적용 내용: (a) session_screen.dart에 getter `_inPreparationContext => _preparing || (_paused && state.phase == 'preparation')` 추가, `_assetState`를 _inPreparationContext 선점으로 재정렬, glow 세로 위치식을 `(_inPreparationContext || _paused ? 0.489 : 0.474)`로 치환, `_phaseView` 준비 분기를 `if (_inPreparationContext)`로 바꾸고 준비-일시정지(pausedPrep=_paused)일 때 label '준비' 유지·semanticsLabel '준비 일시정지, 남은 N초'·helper '일시정지 · 재개하면 이어서 시작해요'로 분기. 일반 _PhaseLayout '운동 멈춤'은 수축·이완 일시정지에만 도달. (b) iOS resume() else 분기를 `status=\"running\"; playPhase()` → `prepare(3)`으로 변경. (c) Android resume() `beginWhenVoiceReady(... else 0)` → `else 3`. 준비 재개 분기(pausedInPreparation→prepare(pausedRemaining)/else pausedRemaining)·guard·activate()/generation++는 보존. main.dart 무변경.\n\nresume() 최종 형태 — iOS: `func resume() throws { guard status==\"paused\" else {return}; try activate(); if pausedInPreparation { prepare(pausedRemaining) } else { prepare(3) } }`. Android: `fun resume() { if (status!=\"paused\") return; generation++; beginWhenVoiceReady(if (pausedInPreparation) pausedRemaining else 3) }`. prepare(3)은 기존 준비 카운트다운 경로(hasCountdown=true, remaining=3, phase=preparation, status=preparing) 재사용 → playPhase()가 pause에서 0 리셋된 phase/cycleCounted 기준 같은 회차 재생(D-1 회차 보존). 이후 feature(Task4)가 prepare()에 phaseSeconds=0.0 리셋, playPhase()에 phaseSeconds=half/2.0을 추가할 때 이 resume 분기 구조를 그대로 상속하면 됨.\n\n검증: `fvm flutter analyze` 0 issues. `fvm flutter test test/app_test.dart` → 신규 케이스 'pausing during preparation stays on the preparation screen' 통과(운동 멈춤 findsNothing, 준비/9 findsOneWidget, 재개 존재). 기존 release=운동 멈춤 케이스 불변 통과. 한계(환경): 'preview, start, interruption...'과 'audio failure returns to setup...' 두 케이스는 변경 전 baseline(stash 후 재실행)에서도 동일하게 실패(+3 -2) — tap()이 뷰포트 크기 산정으로 off-screen offset을 유도하는 환경성 hit-test 실패. 내 변경으로 새로 깨진 테스트 없음(baseline +3 -2 → 변경 후 +4 -2, 신규 1건만 증가). 네이티브 3초 선행 타이밍은 위젯 테스트 불가(NFR-6) → resume() 코드 경로 리뷰로 보증, 시뮬레이터 육안 미수행(환경 제한)."
+}

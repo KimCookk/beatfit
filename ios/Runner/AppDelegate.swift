@@ -247,12 +247,12 @@ private final class RepAudio: NSObject, FlutterStreamHandler, AVAudioPlayerDeleg
     guard status == "paused" else { return }
     try activate()
     // Preparation resumes from its saved remaining seconds; a mid-exercise pause
-    // keeps the existing "replay the same numbered cycle" contract with no
-    // countdown prefixed to it.
+    // prefixes a fixed 3-second preparation countdown before replaying the same
+    // numbered cycle so the user can re-settle their breath.
     if pausedInPreparation {
       prepare(pausedRemaining)
     } else {
-      status = "running"; playPhase()
+      prepare(3)
     }
   }
 

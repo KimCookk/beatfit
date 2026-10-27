@@ -362,9 +362,9 @@ object RepAudio {
         if (status != "paused") return
         generation++
         // Preparation resumes from its saved remaining seconds; a mid-exercise pause
-        // keeps the existing "replay the same numbered cycle" contract with no
-        // countdown prefixed to it.
-        beginWhenVoiceReady(if (pausedInPreparation) pausedRemaining else 0)
+        // prefixes a fixed 3-second preparation countdown before replaying the same
+        // numbered cycle so the user can re-settle their breath.
+        beginWhenVoiceReady(if (pausedInPreparation) pausedRemaining else 3)
     }
 
     fun stop() {

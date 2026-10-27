@@ -20,10 +20,14 @@ class RepSessionScreen extends StatelessWidget {
   bool get _paused => state.status == WorkoutStatus.paused;
   bool get _preparing => state.status == WorkoutStatus.preparing;
   bool get _release => state.phase == 'release';
-  String get _assetState => _paused
-      ? 'paused'
-      : _preparing
+  // Preparation context covers both an active preparation countdown and a pause
+  // that happened during preparation, so the prep screen presentation persists.
+  bool get _inPreparationContext =>
+      _preparing || (_paused && state.phase == 'preparation');
+  String get _assetState => _inPreparationContext
       ? 'preparation'
+      : _paused
+      ? 'paused'
       : _release
       ? 'release'
       : 'contraction';
@@ -53,7 +57,7 @@ class RepSessionScreen extends StatelessWidget {
                   left: (constraints.maxWidth - glowWidth * scale) / 2,
                   top:
                       constraints.maxHeight *
-                          (_paused || _preparing ? 0.489 : 0.474) -
+                          (_inPreparationContext || _paused ? 0.489 : 0.474) -
                       glowHeight * scale / 2,
                   width: glowWidth * scale,
                   height: glowHeight * scale,
@@ -121,16 +125,19 @@ class RepSessionScreen extends StatelessWidget {
   /// the paused state differ only in label text/colour, the counted value,
   /// the unit suffix and the helper copy.
   Widget _phaseView(double width) {
-    if (_preparing) {
+    if (_inPreparationContext) {
+      final pausedPrep = _paused; // paused within the preparation context
       return _PhaseLayout(
         width: width,
         dotAsset: null,
         label: '준비',
         labelColor: RepTheme.accent,
         value: state.remaining > 0 ? '${state.remaining}' : '…',
-        semanticsLabel: '준비 ${state.remaining}초',
+        semanticsLabel: pausedPrep
+            ? '준비 일시정지, 남은 ${state.remaining}초'
+            : '준비 ${state.remaining}초',
         unit: '초',
-        helper: '초 후 시작',
+        helper: pausedPrep ? '일시정지 · 재개하면 이어서 시작해요' : '초 후 시작',
       );
     }
     return _PhaseLayout(
