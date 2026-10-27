@@ -165,7 +165,6 @@ class RepSessionScreen extends StatelessWidget {
           : '천천히 힘을 주세요',
       showRing: true,
       ringActive: ringActive,
-      ringColor: _release ? RepTheme.releaseFill : RepTheme.contractionFill,
       ringPhaseKey: '${state.phase}-${state.count}',
       ringDuration: Duration(
         milliseconds: (state.phaseSeconds * 1000).round().clamp(300, 60000),
@@ -189,7 +188,6 @@ class _PhaseLayout extends StatelessWidget {
     required this.helper,
     this.showRing = false,
     this.ringActive = false,
-    this.ringColor = RepTheme.contractionFill,
     this.ringPhaseKey = '',
     this.ringDuration = Duration.zero,
   });
@@ -205,7 +203,6 @@ class _PhaseLayout extends StatelessWidget {
   // Progress ring config (contraction/release only). Preparation omits it.
   final bool showRing;
   final bool ringActive;
-  final Color ringColor;
   final String ringPhaseKey;
   final Duration ringDuration;
 
@@ -242,7 +239,7 @@ class _PhaseLayout extends StatelessWidget {
     );
 
     final number = SizedBox(
-      height: 170,
+      height: 260,
       width: double.infinity,
       child: Stack(
         alignment: Alignment.center,
@@ -256,7 +253,6 @@ class _PhaseLayout extends StatelessWidget {
                 height: RepTheme.ringDiameter,
                 child: _PhaseProgressRing(
                   active: ringActive,
-                  color: ringColor,
                   phaseKey: ringPhaseKey,
                   duration: ringDuration,
                 ),
@@ -331,13 +327,11 @@ class _PhaseLayout extends StatelessWidget {
 class _PhaseProgressRing extends StatefulWidget {
   const _PhaseProgressRing({
     required this.active,
-    required this.color,
     required this.phaseKey,
     required this.duration,
   });
 
   final bool active;
-  final Color color;
   final String phaseKey;
   final Duration duration;
 
@@ -391,7 +385,6 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
         key: const ValueKey('phase-progress-ring'),
         painter: _RingPainter(
           progress: widget.active ? _controller.value : 0,
-          color: widget.color,
           trackColor: RepTheme.ringTrack,
           strokeWidth: RepTheme.ringStrokeWidth,
         ),
@@ -405,13 +398,11 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
 class _RingPainter extends CustomPainter {
   const _RingPainter({
     required this.progress,
-    required this.color,
     required this.trackColor,
     required this.strokeWidth,
   });
 
   final double progress;
-  final Color color;
   final Color trackColor;
   final double strokeWidth;
 
@@ -426,26 +417,27 @@ class _RingPainter extends CustomPainter {
     canvas.drawCircle(center, radius, track);
 
     if (progress <= 0) return;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    // Lime-family sweep gradient aligned so its 0.0 stop sits at the arc start
+    // (12 o'clock, -π/2) and flows toward the arc head as progress grows.
     final arc = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
-      ..color = color;
+      ..shader = const SweepGradient(
+        colors: [RepTheme.ringGradientStart, RepTheme.ringGradientEnd],
+        startAngle: 0,
+        endAngle: 2 * math.pi,
+        transform: GradientRotation(-math.pi / 2),
+      ).createShader(rect);
     const startAngle = -math.pi / 2;
     final sweepAngle = 2 * math.pi * progress.clamp(0.0, 1.0);
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      startAngle,
-      sweepAngle,
-      false,
-      arc,
-    );
+    canvas.drawArc(rect, startAngle, sweepAngle, false, arc);
   }
 
   @override
   bool shouldRepaint(_RingPainter old) =>
       old.progress != progress ||
-      old.color != color ||
       old.trackColor != trackColor ||
       old.strokeWidth != strokeWidth;
 }
