@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../workout.dart';
@@ -53,26 +55,6 @@ class RepSessionScreen extends StatelessWidget {
             return Stack(
               clipBehavior: Clip.hardEdge,
               children: [
-                // z 최하단: 진행 fill
-                Positioned.fill(
-                  child: _PhaseProgressFill(
-                    active:
-                        !_paused &&
-                        !_inPreparationContext &&
-                        (_assetState == 'contraction' ||
-                            _assetState == 'release'),
-                    color: _release
-                        ? RepTheme.releaseFill
-                        : RepTheme.contractionFill,
-                    phaseKey: '${state.phase}-${state.count}',
-                    duration: Duration(
-                      milliseconds: (state.phaseSeconds * 1000).round().clamp(
-                        300,
-                        60000,
-                      ),
-                    ),
-                  ),
-                ),
                 Positioned(
                   left: (constraints.maxWidth - glowWidth * scale) / 2,
                   top:
@@ -160,6 +142,10 @@ class RepSessionScreen extends StatelessWidget {
         helper: pausedPrep ? '일시정지 · 재개하면 이어서 시작해요' : '초 후 시작',
       );
     }
+    // Progress ring is contraction/release only. It fills 0 -> 100% over the
+    // phase length; preparation, pause and the starting gap stay inactive.
+    final ringActive =
+        !_paused && (_assetState == 'contraction' || _assetState == 'release');
     return _PhaseLayout(
       width: width,
       dotAsset: 'assets/design/${_assetState}_dot.png',
@@ -177,6 +163,13 @@ class RepSessionScreen extends StatelessWidget {
           : _release
           ? '숨을 들이쉬며 힘을 풀어요'
           : '천천히 힘을 주세요',
+      showRing: true,
+      ringActive: ringActive,
+      ringColor: _release ? RepTheme.releaseFill : RepTheme.contractionFill,
+      ringPhaseKey: '${state.phase}-${state.count}',
+      ringDuration: Duration(
+        milliseconds: (state.phaseSeconds * 1000).round().clamp(300, 60000),
+      ),
     );
   }
 }
@@ -194,6 +187,11 @@ class _PhaseLayout extends StatelessWidget {
     required this.semanticsLabel,
     required this.unit,
     required this.helper,
+    this.showRing = false,
+    this.ringActive = false,
+    this.ringColor = RepTheme.contractionFill,
+    this.ringPhaseKey = '',
+    this.ringDuration = Duration.zero,
   });
 
   final double width;
@@ -204,6 +202,12 @@ class _PhaseLayout extends StatelessWidget {
   final String semanticsLabel;
   final String unit;
   final String helper;
+  // Progress ring config (contraction/release only). Preparation omits it.
+  final bool showRing;
+  final bool ringActive;
+  final Color ringColor;
+  final String ringPhaseKey;
+  final Duration ringDuration;
 
   @override
   Widget build(BuildContext context) {
@@ -241,7 +245,23 @@ class _PhaseLayout extends StatelessWidget {
       height: 170,
       width: double.infinity,
       child: Stack(
+        alignment: Alignment.center,
         children: [
+          // Ring sits behind the number so it wraps the count without
+          // affecting legibility. Preparation omits it entirely.
+          if (showRing)
+            Center(
+              child: SizedBox(
+                width: RepTheme.ringDiameter,
+                height: RepTheme.ringDiameter,
+                child: _PhaseProgressRing(
+                  active: ringActive,
+                  color: ringColor,
+                  phaseKey: ringPhaseKey,
+                  duration: ringDuration,
+                ),
+              ),
+            ),
           Center(
             child: Semantics(
               label: semanticsLabel,
@@ -304,12 +324,12 @@ class _PhaseLayout extends StatelessWidget {
   }
 }
 
-/// Bottom-to-top progress fill behind the phase layout for contraction and
+/// Thin circular progress ring wrapping the phase number for contraction and
 /// release. Owns its own [AnimationController] so the session screen can stay
 /// stateless. Restarts from 0% whenever a new active [phaseKey] arrives and
-/// stays transparent while inactive (preparation, pause, starting gap).
-class _PhaseProgressFill extends StatefulWidget {
-  const _PhaseProgressFill({
+/// shows only the track while inactive (preparation, pause, starting gap).
+class _PhaseProgressRing extends StatefulWidget {
+  const _PhaseProgressRing({
     required this.active,
     required this.color,
     required this.phaseKey,
@@ -322,10 +342,10 @@ class _PhaseProgressFill extends StatefulWidget {
   final Duration duration;
 
   @override
-  State<_PhaseProgressFill> createState() => _PhaseProgressFillState();
+  State<_PhaseProgressRing> createState() => _PhaseProgressRingState();
 }
 
-class _PhaseProgressFillState extends State<_PhaseProgressFill>
+class _PhaseProgressRingState extends State<_PhaseProgressRing>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
@@ -344,7 +364,7 @@ class _PhaseProgressFillState extends State<_PhaseProgressFill>
   }
 
   @override
-  void didUpdateWidget(covariant _PhaseProgressFill oldWidget) {
+  void didUpdateWidget(covariant _PhaseProgressRing oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active &&
         (widget.phaseKey != oldWidget.phaseKey || !oldWidget.active)) {
@@ -367,25 +387,65 @@ class _PhaseProgressFillState extends State<_PhaseProgressFill>
   Widget build(BuildContext context) => IgnorePointer(
     child: AnimatedBuilder(
       animation: _controller,
-      builder: (context, _) => Align(
-        alignment: Alignment.bottomCenter,
-        child: FractionallySizedBox(
-          widthFactor: 1,
-          heightFactor: widget.active ? _controller.value : 0,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  widget.color.withValues(alpha: 0),
-                  widget.color.withValues(alpha: RepTheme.fillMaxOpacity),
-                ],
-              ),
-            ),
-          ),
+      builder: (context, _) => CustomPaint(
+        key: const ValueKey('phase-progress-ring'),
+        painter: _RingPainter(
+          progress: widget.active ? _controller.value : 0,
+          color: widget.color,
+          trackColor: RepTheme.ringTrack,
+          strokeWidth: RepTheme.ringStrokeWidth,
         ),
       ),
     ),
   );
+}
+
+/// Paints a background track circle plus a one-directional progress arc that
+/// starts at 12 o'clock (-π/2) and sweeps clockwise.
+class _RingPainter extends CustomPainter {
+  const _RingPainter({
+    required this.progress,
+    required this.color,
+    required this.trackColor,
+    required this.strokeWidth,
+  });
+
+  final double progress;
+  final Color color;
+  final Color trackColor;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = (size.shortestSide - strokeWidth) / 2;
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..color = trackColor;
+    canvas.drawCircle(center, radius, track);
+
+    if (progress <= 0) return;
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..color = color;
+    const startAngle = -math.pi / 2;
+    final sweepAngle = 2 * math.pi * progress.clamp(0.0, 1.0);
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      startAngle,
+      sweepAngle,
+      false,
+      arc,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.progress != progress ||
+      old.color != color ||
+      old.trackColor != trackColor ||
+      old.strokeWidth != strokeWidth;
 }

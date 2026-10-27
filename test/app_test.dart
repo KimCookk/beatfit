@@ -161,17 +161,18 @@ void main() {
     expect(find.text('2.0 초'), findsNothing);
   });
 
-  testWidgets('progress fill is active during contraction and idle otherwise', (
+  testWidgets('progress ring is active during contraction and idle otherwise', (
     tester,
   ) async {
-    // The fill lives behind the phase layout as a FractionallySizedBox whose
-    // heightFactor animates 0 -> 1 only while a contraction/release phase runs.
-    FractionallySizedBox fill() => tester.widget<FractionallySizedBox>(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is FractionallySizedBox && widget.heightFactor != null,
-      ),
-    );
+    // The ring wraps the phase number as a CustomPaint whose painter progress
+    // animates 0 -> 1 only while a contraction/release phase runs. Read the
+    // painter's `progress` field dynamically (the painter type is private).
+    double ringProgress() {
+      final paint = tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('phase-progress-ring')),
+      );
+      return (paint.painter as dynamic).progress as double;
+    }
 
     final platform = FakeWorkout();
     await tester.pumpWidget(RepBreathApp(platform: platform));
@@ -184,11 +185,11 @@ void main() {
       phaseSeconds: 2,
     );
     await tester.pump();
-    // Advance into the middle of the 2s animation to catch a partial fill.
+    // Advance into the middle of the 2s animation to catch partial progress.
     await tester.pump(const Duration(seconds: 1));
-    expect(fill().heightFactor, greaterThan(0));
+    expect(ringProgress(), greaterThan(0));
 
-    // Preparation and the paused state keep the fill fully collapsed.
+    // Preparation keeps the ring inactive (no progress arc).
     platform.state.value = const WorkoutState(
       status: WorkoutStatus.preparing,
       phase: 'preparation',
@@ -196,8 +197,13 @@ void main() {
       phaseSeconds: 0,
     );
     await tester.pumpAndSettle();
-    expect(fill().heightFactor, 0);
+    expect(
+      find.byKey(const ValueKey('phase-progress-ring')),
+      findsNothing,
+      reason: 'preparation uses the number-only layout without a ring',
+    );
 
+    // The paused state keeps the ring collapsed to 0%.
     platform.state.value = const WorkoutState(
       status: WorkoutStatus.paused,
       count: 1,
@@ -205,7 +211,7 @@ void main() {
       phaseSeconds: 2,
     );
     await tester.pumpAndSettle();
-    expect(fill().heightFactor, 0);
+    expect(ringProgress(), 0);
   });
 
   testWidgets('audio failure returns to setup and allows a retry', (

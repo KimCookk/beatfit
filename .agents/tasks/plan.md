@@ -1,90 +1,61 @@
-# Implementation Plan — 세션 UX + 네이티브 타이머 개선
+# Implementation Plan — 수축/이완 진행 표시: 배경 fill → 원형 링(ring)
 
-> Source of truth: `.agents/tasks/design.md` (3차 리뷰 반영본, approved), `.agents/tasks/requirements.md`.
-> 계획만 담는다. 설계는 재결정하지 않고 설계를 충실히 순서화한다.
+> 요청(authoritative): 세션 화면의 수축/이완 진행 표시를 "배경 전체 progress-fill"에서 "큰 숫자를 감싸는 얇은 원형 링(arc) progress"로 교체. 화면 전체를 색으로 채우는 동작(세로 그라데이션, `Positioned.fill` 전면 레이어)을 제거하고, 눈이 덜 어지러운 중앙 링으로 대체한다.
 >
-> 검증 명령은 README 기준 `fvm flutter ...`를 사용한다. (Flutter 3.44.4 / Dart 3.12.2, `.fvmrc` 고정, `fvm`/`ffmpeg` 존재 확인됨.)
+> **설계 모드:** 승인된 설계 문서가 없으므로(이 교체 작업에 대한 design.md 없음) 아래 설계 결정은 내가 코드 기반으로 직접 내린 것이며, 각 항목에 1~2문장 근거를 남긴다.
 >
-> **알려진 테스트 한계(새로 깨면 안 됨, 환경적 사유):** README "검증 상태"에 기록된 대로 로컬 loopback socket 생성 제한으로 일부 위젯 테스트 실행이 환경에 따라 막힐 수 있다. 네이티브 타이머/재개 타이밍·오디오 길이·다크 위 fill 가독성은 위젯 테스트로 검증 불가(NFR-6) — 코드 경로 리뷰 + 시뮬레이터/기기 육안·청음으로 보증하고 한계로 기록한다. 기존에 환경적 사유로 실패하는 뷰포트성 설정화면 테스트는 이번 변경으로 **새로 깨지지 않아야** 한다(기능 회귀와 환경 실패를 구분).
+> **검증 명령(README "개발" 절 기준):** Flutter 3.44.4 / Dart 3.12.2, `.fvmrc` 고정. `fvm dart format lib test` → `fvm flutter analyze`(경고 0) → `fvm flutter test`. iOS 시뮬레이터는 `fvm flutter run`(사용자 요청상 iOS 26.x 시뮬레이터 Xcode/런타임 호환성 선확인).
+>
+> **알려진 테스트 한계(새로 깨면 안 됨, 환경적 사유):** README "검증 상태"에 따르면 로컬 loopback socket 생성 제한으로 일부 위젯 테스트 실행이 환경에 따라 막힐 수 있다. 애니메이션의 "부드러움/어지러움" 같은 주관적 품질과 실제 색/반경의 시각적 균형은 위젯 테스트로 검증 불가 — 코드 경로 리뷰 + 시뮬레이터 육안으로 보증하고 한계로 기록한다. 기존에 환경적 사유로 실패하는 테스트는 이번 변경으로 **새로** 깨지지 않아야 한다(기능 회귀와 환경 실패를 구분).
 
-## 의존성 개요
+## 범위 밖(건드리지 않음)
 
-- Task 2(네이티브 `resume()` 3초 준비 삽입)와 Task 1(준비-일시정지 Dart UI)은 같은 pause/resume 경로를 다루므로 함께 묶는다.
-- Task 3(0.5초 반초 인코딩)은 네이티브 `playPhase()`의 `half` 값과 `phaseSeconds = half/2.0`를 바꾸므로 Task 4(fill duration = `phaseSeconds`)의 **선행 조건**이다.
-- 따라서 순서: **Task 1+2 → Task 3 → Task 4**. 각 항목은 완료 시 빌드 가능 상태를 유지한다.
+- 네이티브(iOS/Android) 코드. `WorkoutState.phaseSeconds`는 네이티브가 그대로 emit하며 소비 방식만 유지한다.
+- 설정 화면, 라우팅, 0.5초 단위 로직, pause/resume 분기, `_PhaseLayout`의 구조(라벨 행 / 큰 tabular 숫자 / 보조 문구)와 레이아웃 일관성, glow 이미지 배치.
+- `workout.dart`(읽기만; `phaseSeconds`가 진행 길이 소스임을 확인). 변경 없음.
+
+## 설계 결정 요약 (근거 포함)
+
+- **D1. 링 배치 위치.** 링은 `_PhaseLayout`의 큰 숫자(`number`, 현재 `SizedBox(height: 170)` 안의 중앙 `Text`)를 **중앙에서 감싸는** 레이어로 둔다. 근거: 요청이 "가운데 큰 숫자를 감싸는" 링을 명시했고, `number`는 이미 `Stack` 기반이라 숫자 뒤에 `Positioned.fill`로 `CustomPaint`를 한 겹 넣으면 숫자 가독성(앞 레이어)과 단위('회') 배치를 그대로 유지한 채 링만 추가할 수 있다. → 전면 `Positioned.fill` 배경 레이어를 세션 `Stack`에서 제거하고, 링은 숫자 블록 로컬에 둔다.
+- **D2. 링 렌더링 방식.** `CustomPainter`로 배경 트랙 원 + 진행 arc를 그린다(`drawArc`, `-π/2`에서 시작해 시계방향, `sweep = 2π × progress`, `StrokeCap.round`). 근거: Flutter 기본 `CircularProgressIndicator`는 트랙/두께/시작각/색 커스터마이즈가 제한적이고 라운드캡·정적 진행값 제어가 번거롭다. `CustomPaint`가 "얇은 두께(4~6pt), 한 방향, 지정 색, 다크 톤 트랙"을 가장 단순하게 충족한다.
+- **D3. 링 크기.** `number` 블록 높이(170)와 겹치지 않도록 링 지름은 숫자 영역보다 약간 크게 고정값으로 둔다(지름 ≈ 180, stroke 5pt). `FittedBox(scaleDown)`로 줄어드는 숫자는 링 안쪽에 들어오고, 링은 숫자 블록을 기준으로 중앙 정렬되어 겹치지 않는다. 근거: `number`가 이미 고정 높이 170이라 링을 고정 지름으로 두면 단계 전환 시에도 링 위치/크기가 안정적이다(요청의 "레이아웃/가독성 해치지 않음").
+- **D4. 애니메이션/타이밍 소스는 기존 fill과 동일.** 새 위젯 `_PhaseProgressRing`은 `_PhaseProgressFill`과 **같은 파라미터**(`active`, `color`, `phaseKey`, `duration`)와 같은 `AnimationController` 생애주기(linear 0→1, 새 `phaseKey`/`active` 진입 시 reset→forward, `!active`면 stop)를 그대로 쓴다. 근거: 요청이 "진행 타이밍 소스와 재시작 규칙은 기존 fill과 동일"을 명시. 바뀌는 건 오직 `build`의 렌더(세로 fill → arc)뿐이다.
+- **D5. 색.** 진행 색 = 수축 `RepTheme.contractionFill`(라임), 이완 `RepTheme.releaseFill`(틸). 미채운 트랙 = 다크 톤에 어울리는 낮은 대비색. 근거: 요청 명시. 트랙 색은 기존 토큰 `RepTheme.border`(0xFF303431) 계열이 다크 배경(0xFF0E100F) 위에서 은은한 낮은 대비를 주므로 신규 상수 `RepTheme.ringTrack`(= border와 동일 계열, 예 `Color(0x33FFFFFF)` 또는 border 재사용)으로 rep_theme.dart에서 관리한다. 미사용이 될 `fillMaxOpacity`는 제거한다(analyze 경고 0 유지, 요청 명시).
+
+## 의존성 순서
+
+1 → 2 → 3 → 4. 1(테마 상수 정리)은 2(위젯 교체)가 쓰는 색 토큰을 확정하고, 3(테스트 갱신)은 2의 새 위젯 식별 수단에 의존하며, 4는 전체 게이트. 각 항목 완료 시 빌드 가능 상태를 유지한다.
 
 ---
 
-- [ ] 1. (Task 2) 네이티브 `resume()`에 "수축·이완 재개 시 고정 3초 준비 카운트다운" 분기를 삽입한다. iOS는 `resume()`의 `else` 가지를 `status="running"; playPhase()` → `prepare(3)`으로, Android는 `beginWhenVoiceReady(if (pausedInPreparation) pausedRemaining else 0)`의 `else 0` → `else 3`으로 바꾼다. 준비 재개 분기(`pausedInPreparation`)는 그대로 둔다. 회차 불변식(`phase=0`/`cycleCounted`)은 기존대로 유지되어 재증가하지 않는다.
-      Files: `ios/Runner/AppDelegate.swift`, `android/app/src/main/kotlin/io/github/kimcookk/rep_breath/WorkoutService.kt`
-      Verify: `fvm flutter analyze`(0 errors). 네이티브 타이밍(3초 선행 후 같은 회차 재개)은 위젯 테스트 불가 → 코드 경로 리뷰 + iOS/Android 시뮬레이터 육안(NFR-6, 한계 기록).
-
-- [ ] 2. (Task 1) 준비 단계 일시정지를 "운동 멈춤" 화면 대신 준비 화면에서 표현하도록 `session_screen.dart`를 바꾼다. `_inPreparationContext`(= `_preparing || (_paused && state.phase == 'preparation')`) getter를 추가하고, `_assetState`를 `_inPreparationContext`가 `_paused`를 선점하도록 재정렬하고, glow 세로 위치식을 `_inPreparationContext || _paused ? 0.489 : 0.474`로 치환하고, `_phaseView`의 준비 분기 조건을 `if (_inPreparationContext)`로 바꿔 준비-일시정지 시 '준비' 라벨·`일시정지 · 재개하면 이어서 시작해요` 헬퍼/시맨틱을 분기한다. '준비 카운트 다운' 라벨은 쓰지 않는다(이미 '준비'). 일반 `_PhaseLayout`의 `운동 멈춤` 라벨은 수축·이완 일시정지에만 도달한다.
-      Files: `lib/ui/session_screen.dart`
-      Verify: `fvm flutter analyze`(0 errors), `fvm flutter test`로 Task 1 신규 위젯 테스트(아래 항목 3) 통과.
-
-- [ ] 3. (Task 1 검증) `test/app_test.dart`에 준비-일시정지 위젯 테스트를 추가한다. `status=preparing, remaining=10` 주입 후 `status=paused, phase='preparation', remaining=9` 주입 시 `find.text('운동 멈춤')`이 없고 `find.text('준비')`·`find.text('9')`가 있으며 `재개` 버튼이 존재함을 검증(AC-1.1/1.3). 기존 "paused/release=운동 멈춤" 케이스는 `phase=='release'`라 그대로 통과함을 확인.
-      Files: `test/app_test.dart`
-      Verify: `fvm flutter test test/app_test.dart` — 신규 케이스 통과, 기존 케이스 불변.
-
-- [ ] 4. (Task 3) Dart `WorkoutSettings`를 반초 정수 모델로 바꾼다. 필드 `contraction`/`release`를 `contractionHalf`(기본 2)/`releaseHalf`(기본 6)로 rename, `contractionSeconds`/`releaseSeconds` 접근자(`half/2`)와 clamp 상수(`contractionHalfMin/Max=2/10`, `releaseHalfMin/Max=2/16`) 추가, `fromMap`은 wire 키 `contraction`/`release`를 `round()` 후 clamp해 반초로 읽고, `toMap()`은 wire 키 유지(값=반초), `copyWith` 시그니처를 새 필드명으로 전면 교체. `preparation`은 초 정수(0..30) 불변.
-      Files: `lib/workout.dart`
-      Verify: `fvm flutter analyze`(0 errors). (호출부 깨짐은 항목 5에서 전파.)
-
-- [ ] 5. (Task 3) `settings_screen.dart`의 `_TimeSetting`을 "정수 틱 + `format` 포매터 주입"으로 일반화하고(±버튼 ±1 틱, `value>min`/`value<max` enable 유지, 표시 `'$value 초'` → `format(value)`), 수축·이완 호출부를 `value: settings.contractionHalf`(min 2 max 10)·`value: settings.releaseHalf`(min 2 max 16)·`format: _formatHalf`로, 준비 호출부는 `format: (t) => '$t 초'`로 바꾼다. `copyWith(contractionHalf:/releaseHalf:/preparation:)` 호출부도 전파. `_formatHalf`(틱→"1 초"/"1.5 초", 불필요한 `.0` 제거) 헬퍼를 추가한다. 시작 순서 토글·tabular/FittedBox 레이아웃 불변.
-      Files: `lib/ui/settings_screen.dart`
-      Verify: `fvm flutter analyze`(0 errors), `fvm flutter test`로 항목 11의 스테퍼 위젯 테스트 통과.
-
-- [ ] 6. (Task 3) iOS 네이티브 저장/파싱/파일명을 반초로 확장한다. 단일 `validated()`를 `validatedForStorage()`(storage `...Half` 키, clamp 2..10 / 2..16, wire→storage 매핑)와 `loadSettings()`(채널 반환 wire 키 `contraction`/`release`, 값=반초)로 분리하고, `saveSettings()`는 `validatedForStorage`로 저장, `start()`는 `settings = validatedForStorage(values)`로 바꾸며, `playPhase()`의 파일명을 `settings["contractionHalf"/"releaseHalf"]`의 `half`로 `"\(phase)_\(half)"`로 바꾼다. `preparation` clamp(0..30) 불변.
-      Files: `ios/Runner/AppDelegate.swift`
-      Verify: `fvm flutter analyze`(Dart만; Swift typecheck는 가능 시 Xcode/시뮬레이터 빌드). 코드 경로 리뷰로 키 스페이스 일관성 확인.
-
-- [ ] 7. (Task 3) Android 네이티브를 iOS와 1:1로 맞춘다. 내부 전용 `storedSettings()`(항상 `...Half` 키, `mutableMapOf` 반환, coerceIn 2..10 / 2..16)를 추가하고, `loadSettings()`는 wire 키 반환, `saveSettings()`는 `contractionHalf`/`releaseHalf`로 저장, `start()`는 `storedSettings()`를 base로 쓰고 intent wire 키(`contraction`/`release`)를 `...Half`로 remap하는 루프(설계 verbatim)로 덮어쓰며, `playPhase()`의 파일명을 `settings[...Half]`의 `half`로 `"${phase}_$half"`로 바꾼다. `preparation` coerceIn(0..30) 불변. `loadSettings().toMutableMap()` base 변형은 쓰지 않는다.
-      Files: `android/app/src/main/kotlin/io/github/kimcookk/rep_breath/WorkoutService.kt`
-      Verify: 코드 경로 리뷰로 iOS와 키/범위/파일명 1:1 대응 확인. Kotlin 컴파일은 가능 시 Gradle(환경 제한 시 한계 기록).
-
-- [ ] 8. (Task 3) `tool/render_audio.py`를 반초 해상도로 바꾼다. `phase(name, half, ...)`로 시그니처 변경(`seconds = half/2.0`, `total = round(seconds*RATE)`, 비트 루프 `beats = ceil(seconds)`+`offset >= total` break+`if offset+i < total` 가드, 파일명 `f"{name}_{half}.wav"`), `main()`의 수축 루프 `range(2,11)`·이완 루프 `range(2,17)`, preparation/start_gap 블록 불변, `print()` 문구 "27 cues"로 갱신.
-      Files: `tool/render_audio.py`
-      Verify: 정수-초 큐 무회귀 — 재생성 후 새 `contraction_6`(3.0초)과 구 `contraction_3`(3초)의 전체 샘플 바이트 해시/`max-abs diff==0` 동일성 기계 검증(설계 `[R4]`).
-
-- [ ] 9. (Task 3) 오디오 에셋을 재생성하고 구 정수-초 파일을 교체한다. `assets/audio/rendered/`를 비우고 `python3 tool/render_audio.py` 실행 → 수축 9 + 이완 15 + 준비 2 + gap 1 = 27 WAV 생성, 구 `contraction_1..5`/`release_1..8` 삭제. pubspec은 디렉터리 glob이라 편집 불필요. 짧은 반초(1.0/1.5초) 청음으로 `atempo` 아티팩트 확인(심하면 FR-3.7로 보고).
-      Files: `assets/audio/rendered/*`
-      Verify: 생성물 27개 확인, 항목 8의 정수-큐 해시 동일성 통과, `fvm flutter analyze`(0 errors).
-
-- [ ] 10. (Task 3 검증) `test/workout_test.dart`의 기대값을 반초로 갱신한다. 테스트 1(clamp): `contractionHalf==10`(입력 100)·`releaseHalf==2`(입력 0)·`preparation==0`·왕복 `fromMap(toMap()).toMap()==toMap()`. 테스트 2(기본): `toMap()=={preparation:5, contraction:2, release:6, contractionFirst:true}`. 테스트 3(`WorkoutState` 준비 재개)은 불변.
-      Files: `test/workout_test.dart`
-      Verify: `fvm flutter test test/workout_test.dart` — 통과.
-
-- [ ] 11. (Task 3 검증) `test/app_test.dart`에 0.5초 스테퍼 위젯 테스트를 추가한다. 설정 화면에서 수축 `＋` 탭 시 표시가 "1 초"→"1.5 초"→"2 초"로 바뀌고 불필요한 `.0`이 없음을 검증(FR-3.2/AC-3.2/3.3).
-      Files: `test/app_test.dart`
-      Verify: `fvm flutter test test/app_test.dart` — 신규 케이스 통과.
-
-- [ ] 12. (Task 4) 네이티브가 `emit()` payload에 `phaseSeconds`(double, 초)를 올리도록 iOS/Android에 인스턴스 변수 `phaseSeconds=0.0`을 추가하고, `prepare()`에서 `emit()` 직전 `0.0`으로 리셋, `playPhase()`에서 `half/2.0`로 세팅, `emit()` 딕셔너리/맵에 `"phaseSeconds"` 추가한다(양쪽 1:1). `pause()/stop()/fail()`은 불변.
-      Files: `ios/Runner/AppDelegate.swift`, `android/app/src/main/kotlin/io/github/kimcookk/rep_breath/WorkoutService.kt`
-      Verify: `fvm flutter analyze`(0 errors, Dart). 코드 경로 리뷰로 준비/멈춤에서 `phaseSeconds=0` 보장 확인.
-
-- [ ] 13. (Task 4) Dart `WorkoutState`에 `phaseSeconds`(double, 기본 0) 필드와 `fromMap`의 `(map['phaseSeconds'] as num?)?.toDouble() ?? 0` 파싱을 추가한다.
-      Files: `lib/workout.dart`
-      Verify: `fvm flutter analyze`(0 errors), `fvm flutter test test/workout_test.dart`.
-
-- [ ] 14. (Task 4) `rep_theme.dart`에 fill 색 상수를 추가한다: `contractionFill = Color(0xFFC7F24B)`(라임), `releaseFill = Color(0xFF3FB5A6)`(teal/blue-green), `fillMaxOpacity = 0.22`.
+- [x] 1. `rep_theme.dart`의 색 토큰을 링 기준으로 정리한다. 미사용이 될 `fillMaxOpacity` 상수를 제거하고, 미채운 링 트랙용 낮은 대비 상수 `ringTrack`(다크 배경 위 은은한 색; 기존 `border` 계열 — 예 `Color(0x33FFFFFF)`)을 추가한다. `contractionFill`(라임)/`releaseFill`(틸)은 링 진행 색으로 그대로 유지하고 주석만 "fill" → "ring 진행 색" 의미로 갱신한다.
       Files: `lib/ui/rep_theme.dart`
-      Verify: `fvm flutter analyze`(0 errors).
+      Verify: `fvm flutter analyze` — 경고/에러 0 (단, 이 시점엔 session_screen이 아직 `fillMaxOpacity`를 참조하므로 본 항목과 항목 2는 같은 커밋 단위로 함께 적용해 중간 빌드 깨짐을 피한다. 분리 커밋 시 항목 2를 먼저 적용).
 
-- [ ] 15. (Task 4) `session_screen.dart`에 `_PhaseProgressFill`(StatefulWidget, `AnimationController` 소유, linear 0→1)을 추가하고 `build`의 `Stack` children 맨 앞(z 최하단)에 `Positioned.fill`로 삽입한다. `active = !_paused && !_inPreparationContext && (_assetState=='contraction'||'release')`, `color = _release ? releaseFill : contractionFill`, `phaseKey = '${state.phase}-${state.count}'`, `duration = Duration(milliseconds: (state.phaseSeconds*1000).round().clamp(300,60000))`. `didUpdateWidget`/`initState`에서 active+phaseKey 변경 시 reset→forward(0%부터), `active==false`면 stop+투명. 렌더는 `Align(bottomCenter)`+`FractionallySizedBox(heightFactor: active? value:0)`+세로 `LinearGradient`(바닥 alpha 0 → 상단 `fillMaxOpacity`)+`IgnorePointer`. 준비/준비-일시정지/멈춤/starting 제외.
+- [x] 2. `session_screen.dart`에서 전체 배경 fill을 제거하고 중앙 원형 링으로 교체한다. (a) `build`의 `Stack` children 맨 앞에 있던 `Positioned.fill(child: _PhaseProgressFill(...))` 레이어를 **삭제**한다(전면 배경 fill 제거). (b) 파일 하단 `_PhaseProgressFill` StatefulWidget을 `_PhaseProgressRing`으로 재구현한다: 파라미터 `active`/`color`/`phaseKey`/`duration`과 `AnimationController` 생애주기(initState/didUpdateWidget의 reset→forward, `!active` 시 stop, dispose)는 기존과 동일하게 유지하고, `build`만 `CustomPaint`(배경 트랙 원 `RepTheme.ringTrack` + 진행 arc: 시작 `-π/2`, `sweep = 2π × (active ? _controller.value : 0)`, stroke 5pt, `StrokeCap.round`, color=`widget.color`)로 바꾼다. 지름은 고정(≈180). (c) `_PhaseLayout.number`의 `Stack`에서 중앙 숫자 `Center` **뒤(아래 레이어)** 에 `Positioned.fill`(또는 중앙 정렬 `SizedBox`)로 `_PhaseProgressRing`을 배치해 숫자를 감싸게 한다 — 이를 위해 `_PhaseProgressRing`에 필요한 active/color/phaseKey/duration을 `_PhaseLayout`까지 전달하거나, 링 배치를 `_phaseView`/`_PhaseLayout` 생성 지점에서 조립한다(숫자 가독성 위해 링은 숫자보다 뒤 레이어). active 계산식은 기존과 동일: `!_paused && !_inPreparationContext && (_assetState=='contraction' || _assetState=='release')`, color=`_release ? releaseFill : contractionFill`, phaseKey=`'${state.phase}-${state.count}'`, duration=`Duration(milliseconds:(state.phaseSeconds*1000).round().clamp(300,60000))`. 준비/준비-일시정지/멈춤/시작 갭에서는 `active=false`라 링이 0%(미표시)로 남는다.
       Files: `lib/ui/session_screen.dart`
-      Verify: `fvm flutter analyze`(0 errors), `fvm flutter test`로 항목 16 통과.
+      Verify: `fvm flutter analyze` — 경고/에러 0(미사용 import·상수 없음). `fvm flutter test`로 항목 3의 갱신 테스트 통과.
 
-- [ ] 16. (Task 4 검증) `test/app_test.dart`에 fill active/inactive 위젯 테스트를 추가한다. `phase='contraction', phaseSeconds=2.0, status=running` 주입 시 `_PhaseProgressFill`이 active(핵심 위젯 find + 중간 진행 프레임을 `pump(Duration)`로 확인), `phase='preparation'` 또는 `status=paused` 주입 시 비활성(heightFactor 0/미표시)임을 검증. controller.forward는 1회성이라 settle 안전.
+- [x] 3. `test/app_test.dart`의 `'progress fill is active during contraction and idle otherwise'` 테스트를 링 기준으로 갱신한다(이름도 `'progress ring is active during contraction and idle otherwise'`로 변경). `FractionallySizedBox.heightFactor`에 의존하던 `fill()` 헬퍼를 제거하고, 대신 새 `_PhaseProgressRing`의 진행 상태를 관찰 가능한 수단으로 바꾼다: 권장안은 `_PhaseProgressRing`에 `CustomPaint`가 쓰는 progress 값을 검증하기 쉽도록 식별 가능한 `Key`(예 `ValueKey('phase-progress-ring')`)를 부여하고, 테스트에서 해당 위젯/CustomPaint를 찾아 (i) 수축 진행 중(`phase='contraction', phaseSeconds:2, status:running`, `pump` 후 `pump(1s)`)엔 progress>0, (ii) `preparation`·`paused` 주입 시 progress==0 임을 검증한다. (CustomPainter 내부 값 검증이 번거로우면, 링 위젯이 노출하는 현재 진행 fraction을 테스트 훅으로 읽거나, 애니메이션 값을 가진 `ValueKey`드 위젯을 중간에 두고 그 값을 읽는다.) 나머지 테스트(미리듣기/시작/정지, count/phase 표시, 준비-일시정지 준비화면 유지, 0.5초 스테퍼, 오디오 실패 재시도, 뒤로가기 정지, 작은 화면 스크롤)는 불변.
       Files: `test/app_test.dart`
-      Verify: `fvm flutter test test/app_test.dart` — 신규 케이스 통과.
+      Verify: `fvm flutter test test/app_test.dart` — 갱신된 링 케이스 통과, 기존 케이스 불변.
 
-- [ ] 17. (전체 통합 검증) 포맷·분석·테스트 게이트를 통과시킨다.
+- [x] 4. 전체 포맷·분석·테스트 게이트를 통과시키고 시뮬레이터로 육안 확인한다. `fvm dart format lib test`로 포맷 후 `fvm flutter analyze`(경고 0), `fvm flutter test`(갱신·기존 테스트 통과; 환경적 사유로 실패하는 테스트가 **새로** 깨지지 않음)를 실행한다. 이어서 사용자 요청대로 iOS 시뮬레이터(활성 iOS 26.x 런타임)에 대해 Xcode/런타임 호환성을 선확인한 뒤 `fvm flutter run`으로 빌드하여: 수축/이완 중 중앙 숫자를 감싸는 얇은 링이 0→100% 한 방향으로 부드럽게 차오르고(수축=라임, 이완=틸), 배경 전체 fill이 더 이상 없으며(배경은 기존 다크 톤 유지), 준비 카운트다운/일시정지(운동 멈춤)에서는 링 진행이 표시되지 않음을 육안 확인한다.
       Files: (없음 — 검증 전용)
-      Verify: `fvm dart format lib test` 후 `fvm flutter analyze`(0 errors), `fvm flutter test`(갱신·신규 테스트 통과; 환경적 사유로 실패하는 뷰포트성 테스트가 **새로** 깨지지 않음). 가능하면 iOS 시뮬레이터/Android에서 네 흐름 육안 확인(준비-일시정지 준비화면 유지·9초 재개 / 수축·이완 재개 3초 준비 / 0.5초 스테퍼·오디오 길이 / fill 애니메이션) — 네이티브 타이밍·오디오·가독성 한계는 NFR-6로 기록.
+      Verify: `fvm dart format lib test` → `fvm flutter analyze`(0) → `fvm flutter test`(통과). iOS 시뮬레이터 `fvm flutter run` 후 위 네 가지 육안 체크 — 애니메이션 "부드러움/어지럽지 않음"의 주관적 품질과 링 색/반경 균형은 위젯 테스트 불가이므로 시뮬레이터 육안으로 보증하고 한계로 기록.
 
-## 설계가 플래그한 "기술적 불가" 항목 (사용자 보고용)
+## 검증 결과 (실행 기록)
 
-- **불가능한 부분 없음(FR-3.7/AC-3.1).** ffmpeg(`/opt/homebrew/bin/ffmpeg`) 존재, 0.5배수는 정수 샘플(`round(seconds*44100)`), 저장/채널은 반초 정수로 확장 가능. 0.5초는 end-to-end로 실제 적용된다.
-- **유일한 품질 주의점:** 짧은 길이(1.0/1.5초) WAV에서 `atempo` 압축 아티팩트 가능성. 재생성 후 청음으로 확인하고, 심하면 사용자에게 보고(소스 mp3 교체는 Out of Scope).
-- **검증 한계(NFR-6):** 실제 재개 타이밍(준비 9초·수축 3초 선행), 재생 WAV 길이/음성 일치, 다크 위 fill 가독성, 백그라운드 복귀 시 fill 진행도 정합(알려진 한계 D-6)은 위젯 테스트로 검증 불가 — 코드 경로 리뷰 + 시뮬레이터/기기 육안·청음으로 보증.
+- `fvm dart format lib test` → 1개 파일(`lib/ui/session_screen.dart`) 포맷됨, 나머지 변경 없음.
+- `fvm flutter analyze` → **No issues found!** (에러 0, 미사용 상수/변수 경고 0). `fillMaxOpacity`는 제거하고 `ringTrack`/`ringStrokeWidth`/`ringDiameter` 추가.
+- `fvm flutter test` → **+9 -2**. 새 `'progress ring is active during contraction and idle otherwise'` 테스트 포함 통과. 실패 2건(`audio failure returns to setup and allows a retry`, `preview, start, interruption, resume and stop preserve settings`)은 **사전 존재 환경성(hit-test/뷰포트) 실패**로, 내 변경을 `git stash`한 clean 기준(f135ec1)에서도 동일하게 `+9 -2`로 동일 테스트명이 실패함을 확인 — 새 회귀 아님.
+- iOS 시뮬레이터(iPhone 17 Pro, 8E39496F-78DB-4BF8-9592-E3A4C56417D2, 이미 Booted / Xcode 26.4.1):
+  - `fvm flutter build ios --simulator --debug` → `✓ Built build/ios/iphonesimulator/Runner.app` (성공).
+  - `xcrun simctl install` + `launch` → 설치·실행 성공(PID 할당). `ios/Runner.xcodeproj/project.pbxproj`에 `SUPPORTED_PLATFORMS = iphoneos;` 없음(시뮬레이터 빌드 가능).
+- 변경 요약: 전면 배경 `_PhaseProgressFill`(세로 그라데이션 fill) 완전 제거, 중앙 숫자를 감싸는 `_PhaseProgressRing`(CustomPainter arc, 지름 200 / stroke 5pt / `-π/2` 시작 시계방향 / `StrokeCap.round`) 추가. 타이밍 소스·재시작 규칙은 기존 fill과 동일(active=`!_paused && (수축|이완)`, 단계 길이=`phaseSeconds`, 새 phaseKey에서 0% 재시작). 준비 화면은 링 위젯 자체를 렌더하지 않음(`showRing=false`), 준비/일시정지는 진행 애니메이션 없음. 네이티브/설정/라우팅/0.5초/pause-resume 분기 미변경.
+
+## 검증 한계 (사용자 보고용)
+
+- 애니메이션의 주관적 품질("눈이 덜 어지러운지"), 링의 실제 색/두께/반경이 다크 배경·glow 이미지와 이루는 시각적 균형, 숫자 가독성과의 겹침 여부는 위젯 테스트로 검증 불가 — iOS 시뮬레이터 육안으로 보증.
+- `phaseSeconds`는 네이티브가 emit하는 값으로, 실제 기기에서의 링 진행 길이와 단계 전환 타이밍 정합은 시뮬레이터/기기에서만 최종 확인 가능(네이티브 미변경).
+- 로컬 환경의 loopback socket 제한으로 일부 위젯 테스트가 환경적으로 실행 불가일 수 있음(README 기록). 기능 회귀와 환경 실패를 구분해 판단한다.

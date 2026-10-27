@@ -10,12 +10,16 @@ abstract final class RepTheme {
   static const muted = Color(0xFF949A95);
   static const accent = Color(0xFFC7F24B);
   static const onAccent = Color(0xFF10120F);
-  // 수축: 라임 계열(기존 accent 0xFFC7F24B 패밀리)
+  // 수축: 라임 계열(기존 accent 0xFFC7F24B 패밀리) — 링 진행 색
   static const contractionFill = Color(0xFFC7F24B);
-  // 이완: 차분한 teal/blue-green (A-4 확정값)
+  // 이완: 차분한 teal/blue-green (A-4 확정값) — 링 진행 색
   static const releaseFill = Color(0xFF3FB5A6);
-  // fill 최대 불투명도(바닥=투명 → 상단=이 값까지 그라데이션)
-  static const fillMaxOpacity = 0.22;
+  // 미채운 링 트랙: 다크 배경(0xFF0E100F) 위 은은한 낮은 대비색
+  static const ringTrack = Color(0x33FFFFFF);
+  // 링 두께(pt)
+  static const ringStrokeWidth = 5.0;
+  // 링 지름(pt) — 큰 숫자 블록(height 170)을 겹치지 않게 감싸는 고정 크기
+  static const ringDiameter = 200.0;
 
   static ThemeData get data => ThemeData(
     useMaterial3: true,
