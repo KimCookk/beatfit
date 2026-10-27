@@ -1,0 +1,31 @@
+{
+  "project_type": "Flutter(Dart, Material 3) 앱 + iOS(Swift/AVFoundation) · Android(Kotlin/MediaPlayer foreground service) 네이티브 오디오 엔진. 네이티브가 미리 렌더된 정수-초 WAV를 재생하고 완료 콜백으로 단계를 진행하는 '네이티브가 단일 진실원' 구조. Flutter는 EventChannel('rep_breath/events')로 올라오는 WorkoutState(status/phase/count/remaining)를 거울처럼 표시만 한다.",
+  "language": "Dart (lib/, test/), Swift (ios/Runner/AppDelegate.swift), Kotlin (android/.../WorkoutService.kt), Python (tool/render_audio.py)",
+  "build_system": "Flutter 3.44.4 stable / Dart 3.12.2, .fvmrc로 버전 고정. fvm 래퍼 사용(/opt/homebrew/bin/fvm 존재). ffmpeg /opt/homebrew/bin/ffmpeg 존재. 로컬 Android Gradle/iOS 전체 빌드는 환경 제한으로 완료 못 할 수 있음(README '검증 상태' 참조). pubspec assets는 디렉터리 glob(assets/audio/rendered/)이라 새 WAV 자동 포함.",
+  "test_framework": "flutter_test (위젯/단위). 테스트: test/app_test.dart(위젯), test/workout_test.dart(단위). 로컬 loopback socket 제한으로 테스트 실행이 환경에 따라 막힐 수 있음(README 기록) — 기능 회귀와 환경 실패를 구분할 것.",
+  "build_command": "fvm flutter pub get; fvm flutter analyze",
+  "test_command": "fvm flutter test",
+  "verification_instructions": "1) fvm dart format lib test  2) fvm flutter analyze (0 errors 필수)  3) fvm flutter test (갱신/신규 테스트 통과; 환경적 사유로 실패하는 뷰포트성 테스트를 '새로' 깨뜨리지 말 것).  네이티브 타이밍(준비 9초 재개·수축 3초 선행), 재생 WAV 길이/음성 일치, 다크 위 fill 가독성, 백그라운드 복귀 fill 정합은 위젯 테스트로 검증 불가(NFR-6) → 코드 경로 리뷰 + iOS/Android 시뮬레이터 육안·청음으로 보증하고 한계로 기록. iOS/Android 소스는 가능하면 Xcode typecheck / Gradle 컴파일로, 불가 시 환경 제한을 findings에 기록.",
+  "snapshot_or_generated_files": "assets/audio/rendered/*.wav는 tool/render_audio.py의 산출물로 Git에 커밋된다. Task 3에서 OUTPUT 디렉터리를 비우고 `python3 tool/render_audio.py`로 재생성(반초 해상도): 수축 9(contraction_2..10) + 이완 15(release_2..16) + 준비 2(preparation_tick/start) + gap 1(start_gap) = 27개. 구 정수-초 파일(contraction_1..5, release_1..8)은 삭제. ffmpeg 필요(앱 빌드/실행에는 불필요).",
+  "environment_constraints": "fvm 통해 Flutter 3.44.4 사용(맨 flutter 호출 금지, README는 fvm 전제). 로컬 Android Gradle 빌드·iOS 전체 빌드·일부 위젯 테스트는 환경(소켓/캐시 경로) 제한으로 완료 못 할 수 있음 — 완료 못 하면 한계로 기록하고 분석/단위 검증으로 대체. ffmpeg는 /opt/homebrew/bin/ffmpeg.",
+  "contribution_requirements": "AGENTS.md/CONTRIBUTING 없음. README '개발' 절이 규약: fvm flutter pub get → fvm dart format lib test → fvm flutter analyze → fvm flutter test → fvm flutter run. Android minSdk 26, 앱/iOS bundle ID io.github.kimcookk.repbreath. iOS·Android 네이티브 로직은 항상 동일하게(NFR-1: 두 파일 함께 수정, 분기/기본값/범위/반초 해상도/파일명/emit payload 1:1).",
+  "key_patterns": "WorkoutSettings: @immutable, fromMap/toMap/copyWith. 설계의 '키 스페이스 규약' — Wire key는 contraction/release 유지(값만 반초 정수=초×2), Storage key는 ...Half(contractionHalf/releaseHalf), preparation은 초 정수(0..30) 불변. 네이티브는 wire→storage를 입력 경로에서, storage→wire를 loadSettings 반환 경로에서 명시 변환. 반초 clamp: 수축 2..10(1.0~5.0초), 이완 2..16(1.0~8.0초). 파일명 '{phase}_{half}'(점 없음). session_screen.dart는 StatelessWidget(_PhaseLayout 공용 레이아웃); fill은 자체 StatefulWidget _PhaseProgressFill로 캡슐화해 Stack 맨 앞(z 최하단) Positioned.fill 삽입. 네이티브 phaseSeconds(double 초)를 emit에 추가해 fill duration 구동(prepare()=0.0 리셋, playPhase()=half/2.0).",
+  "relevant_files": [
+    "lib/workout.dart (수정: WorkoutSettings 반초 필드/접근자/clamp/copyWith/from·toMap, WorkoutState.phaseSeconds)",
+    "lib/ui/session_screen.dart (수정: _inPreparationContext, _assetState 재정렬, glow 위치식, 준비-일시정지 표현, _PhaseProgressFill)",
+    "lib/ui/settings_screen.dart (수정: _TimeSetting format 주입, 반초 스테퍼, _formatHalf, copyWith 호출부)",
+    "lib/ui/rep_theme.dart (수정: contractionFill/releaseFill/fillMaxOpacity)",
+    "lib/main.dart (패턴 참고: _workoutView/onPauseOrResume는 status만 보고 pause/resume 호출 — 변경 불필요)",
+    "ios/Runner/AppDelegate.swift (수정: RepAudio.resume() prepare(3), validatedForStorage/loadSettings/saveSettings 분리, start() base, playPhase 파일명+phaseSeconds, prepare() phaseSeconds=0.0, emit payload)",
+    "android/app/src/main/kotlin/io/github/kimcookk/rep_breath/WorkoutService.kt (수정: RepAudio.resume() else 3, storedSettings/loadSettings/saveSettings, start() base+remap, playPhase 반초+phaseSeconds, prepare() phaseSeconds=0.0, emit payload)",
+    "tool/render_audio.py (수정: phase(half), range(2,11)/range(2,17), 비트 ceil+가드, 파일명, print)",
+    "assets/audio/rendered/ (재생성: 27 WAV, 구 파일 삭제)",
+    "test/workout_test.dart (수정: clamp 10/2, 기본 2/6; 테스트 3 불변)",
+    "test/app_test.dart (추가: 준비-일시정지=준비화면 유지, 0.5초 스테퍼 전환, fill active/inactive; 기존 release=운동멈춤 케이스 불변)",
+    "pubspec.yaml (불변 — 디렉터리 glob 확인용)",
+    "README.md (검증 상태/한계 기록 참고)",
+    ".agents/tasks/design.md (approved 설계 — 코드 스니펫 verbatim 다수)",
+    ".agents/tasks/requirements.md (요구/AC)"
+  ],
+  "directory_structure": "lib/ (workout.dart + ui/{session_screen,settings_screen,rep_theme}.dart + main.dart), ios/Runner/AppDelegate.swift, android/app/src/main/kotlin/io/github/kimcookk/rep_breath/WorkoutService.kt, tool/render_audio.py, assets/audio/{source,rendered}/, test/{app_test,workout_test}.dart, .agents/tasks/{design,requirements,plan}.md. git baseline = 0dd2acd(단일 커밋, 수축·이완 재개 시 카운트다운 없음 = Task 2가 바꿀 분기)."
+}

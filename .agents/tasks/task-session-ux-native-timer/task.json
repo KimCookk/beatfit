@@ -1,0 +1,7 @@
+{
+  "task_id": "task-session-ux-native-timer",
+  "task_description": "rep_breath 세션 UX + 네이티브 타이머 4대 개선: (1) 준비-일시정지를 준비 화면에서 제어(네이티브는 이미 남은 초 재개 지원, Dart UI만 변경), (2) 수축·이완 재개 시 고정 3초 준비 카운트다운 삽입(iOS AppDelegate.swift + Android WorkoutService.kt 동일), (3) 수축·이완만 0.5초 단위를 반초 정수 인코딩으로 end-to-end 전파(Dart 모델/설정화면/양 네이티브/렌더러/에셋 재생성), (4) 수축·이완 진행 배경 bottom-to-top fill 애니메이션(rep_theme 색 상수, 네이티브 phaseSeconds emit 구동). 설계 .agents/tasks/design.md(approved) 충실 구현.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}

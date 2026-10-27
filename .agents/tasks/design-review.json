@@ -1,0 +1,22 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "id": "NIT-1",
+      "severity": "NIT",
+      "title": "copyWith 호출부 전파 확인",
+      "where": "lib/ui/settings_screen.dart (수축/이완/준비 onChange 콜백)",
+      "problem": "copyWith 시그니처가 contractionHalf/releaseHalf로 rename되면 settings_screen.dart의 copyWith(contraction:/release:) 호출부가 함께 바뀌어야 컴파일된다. 설계가 스니펫과 변경 파일 목록에 담았으나 preparation 콜백은 rename 대상이 아님을 구현 시 혼동할 여지가 있다.",
+      "fix": "수축/이완 onChange를 copyWith(contractionHalf: t)/copyWith(releaseHalf: t)로 교체, 준비 onChange는 copyWith(preparation: t) 그대로 유지(preparation 필드는 rename 아님)."
+    },
+    {
+      "id": "NIT-2",
+      "severity": "NIT",
+      "title": "렌더러 phase-start-only 경로 무회귀 명시",
+      "where": "tool/render_audio.py ([R4] 정수-초 무회귀 검증 단계)",
+      "problem": "[R4] 등가성 논증이 every_second=True 경로만 다루고 phase-start-only(every_second=False, 비트 1개) 경로의 정수 큐 bit-identical 여부를 언급하지 않는다.",
+      "fix": "[R4] 수용 단계에 phase-start-only 모드에서도 정수 길이 큐가 구 렌더러(비트 1개, offset 0)와 체크섬 동일함을 확인한다는 한 줄 추가."
+    }
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/design-review.md"
+}
