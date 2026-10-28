@@ -182,6 +182,7 @@ class RepSessionScreen extends StatelessWidget {
           : '천천히 힘을 주세요',
       showRing: true,
       ringActive: ringActive,
+      ringReversed: _release,
       ringPhaseKey: '${state.phase}-${state.count}',
       ringDuration: Duration(
         milliseconds: (state.phaseSeconds * 1000).round().clamp(300, 60000),
@@ -206,6 +207,7 @@ class _PhaseLayout extends StatelessWidget {
     this.showNumber = true,
     this.showRing = false,
     this.ringActive = false,
+    this.ringReversed = false,
     this.ringPhaseKey = '',
     this.ringDuration = Duration.zero,
   });
@@ -223,6 +225,9 @@ class _PhaseLayout extends StatelessWidget {
   // Progress ring config (contraction/release only). Preparation omits it.
   final bool showRing;
   final bool ringActive;
+  // Flip the arc gradient color order to visually distinguish the release
+  // (이완) phase from contraction (수축). Harmlessly false everywhere else.
+  final bool ringReversed;
   final String ringPhaseKey;
   final Duration ringDuration;
 
@@ -277,6 +282,7 @@ class _PhaseLayout extends StatelessWidget {
                 height: ringBox,
                 child: _PhaseProgressRing(
                   active: ringActive,
+                  reversed: ringReversed,
                   phaseKey: ringPhaseKey,
                   duration: ringDuration,
                 ),
@@ -358,9 +364,12 @@ class _PhaseProgressRing extends StatefulWidget {
     required this.active,
     required this.phaseKey,
     required this.duration,
+    this.reversed = false,
   });
 
   final bool active;
+  // Draw the arc gradient in reversed color order for the release phase.
+  final bool reversed;
   final String phaseKey;
   final Duration duration;
 
@@ -412,7 +421,10 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
       animation: _controller,
       builder: (context, _) => CustomPaint(
         key: const ValueKey('phase-progress-ring'),
-        painter: _RingPainter(progress: widget.active ? _controller.value : 0),
+        painter: _RingPainter(
+          progress: widget.active ? _controller.value : 0,
+          reversed: widget.reversed,
+        ),
       ),
     ),
   );
@@ -422,11 +434,16 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
 /// disc with a soft radial bowl and an edge-highlight lip, a shallow groove
 /// track, and a thick rounded lime arc with a blurred glow halo. The arc
 /// starts at 12 o'clock (-π/2), sweeps clockwise, and its sweep gradient flows
-/// bright→deep lime along the progress head.
+/// bright→deep lime along the progress head for contraction; [reversed] (the
+/// release phase) swaps the start/end colors so the flow runs deep→bright.
 class _RingPainter extends CustomPainter {
-  const _RingPainter({required this.progress});
+  const _RingPainter({required this.progress, this.reversed = false});
 
   final double progress;
+  // When true (release phase), the arc gradient's start/end colors are swapped
+  // so the flow direction reverses relative to contraction. Same two lime-
+  // family colors, order only.
+  final bool reversed;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -516,15 +533,18 @@ class _RingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = RepTheme.ringStrokeWidth
       ..strokeCap = StrokeCap.round
-      ..shader = const SweepGradient(
-        colors: [RepTheme.ringGradientStart, RepTheme.ringGradientEnd],
+      ..shader = SweepGradient(
+        colors: reversed
+            ? const [RepTheme.ringGradientEnd, RepTheme.ringGradientStart]
+            : const [RepTheme.ringGradientStart, RepTheme.ringGradientEnd],
         startAngle: 0,
         endAngle: 2 * math.pi,
-        transform: GradientRotation(-math.pi / 2),
+        transform: const GradientRotation(-math.pi / 2),
       ).createShader(rect);
     canvas.drawArc(rect, startAngle, sweepAngle, false, arc);
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.progress != progress;
+  bool shouldRepaint(_RingPainter old) =>
+      old.progress != progress || old.reversed != reversed;
 }
