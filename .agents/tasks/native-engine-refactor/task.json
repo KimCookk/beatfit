@@ -1,0 +1,7 @@
+{
+  "task_id": "task-native-engine-refactor",
+  "task_description": "Refactor rep_breath so a native time-based Phase Clock (not audio completion) is the single source of truth, behind a clean exercise-agnostic Dart<->Native contract (SessionPlan in / SessionSnapshot out + start/pause/resume/stop). Land the behavioral redesign in the same work item: remove the 0.5-second feature (integer seconds only), replace contraction/relaxation with a generic active/returnMovement two-phase model surfaced via per-exercise Korean action language, split breathing into a short one-shot Cue decoupled from time, own tempo with a 1-tick/second metronome, speak Korean rep ordinals + 3-2-1 countdown, 7-exercise data catalog with squat bracing as data, eyes-free minimal session UI (breathing ON/OFF, no mode/order toggles), reminder content. iOS first; Android kept compiling as a thin 'unsupported' stub; Korean only. Follows the spec strategy ORDER; the Dart<->Native contract is implemented first and exactly as design.md pins it.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004", "FEAT-005"],
+  "blocked_reason": null
+}

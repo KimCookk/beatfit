@@ -1,0 +1,54 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "NIT",
+      "title": "§2.5 mischaracterizes current rep-number timing",
+      "where": "design.md §2.5 (Rep Count Voice)",
+      "problem": "States the current engine speaks the number 'at the start of the active phase'. The live playPhase() speaks it only on the contraction sub-branch, and which physical phase that is depends on the contractionFirst setting, so it is not unconditionally 'phase 0 / the active phase'. Loose description of prior behavior; does not affect the new design decision or any contract field.",
+      "fix": "Reword to: 'the current engine speaks the number when entering the contraction phase (which, under contractionFirst, may be phase 0 or phase 1).'"
+    },
+    {
+      "id": 2,
+      "severity": "NIT",
+      "title": "Glow width/height switch and dot asset not covered by §5.3 remap",
+      "where": "design.md §5.3; lib/ui/session_screen.dart",
+      "problem": "session_screen.dart keys glowWidth/glowHeight and *_dot.png off the old _assetState strings in addition to the glow PNG filename. §5.3 remaps only the glow-name lookup to the new currentPhaseType/state values and is silent about the size switch and the dot asset, which also need rebinding.",
+      "fix": "Add one line to §5.3: the glowWidth/glowHeight size switch and *_dot.png lookup rebind to the same new state keys as the glow PNG."
+    },
+    {
+      "id": 3,
+      "severity": "NIT",
+      "title": "Squat action-language labels and phase mapping are best-guess",
+      "where": "design.md §1.2 note, assumption #8",
+      "problem": "'앉기'/'일어서기'/'숨 참기 준비' and descend->active / ascend->returnMovement are design guesses because the FR-2 table leaves Squat blank. Already flagged by the design; data-only, single-sourced in the squat template.",
+      "fix": "Owner action: confirm the four Korean squat strings with the product owner before shipping. No contract or code-path change."
+    },
+    {
+      "id": 4,
+      "severity": "NIT",
+      "title": "Per-exercise reminder text is best-guess",
+      "where": "design.md §3.1, assumption #12",
+      "problem": "Exercise.reminderText Korean phrasing is not pinned by spec. Already flagged; data-only.",
+      "fix": "Owner action: confirm reminder wording per exercise."
+    },
+    {
+      "id": 5,
+      "severity": "NIT",
+      "title": "Rep-ordinal table size and >20 fallback are design-chosen",
+      "where": "design.md §2.5, assumption #11",
+      "problem": "순우리말 1..20 then Sino-Korean numeric fallback is a design/linguistic choice the spec leaves open. Scheme is deterministic and never silent, so correctness is fine; only the table length/cutoff needs confirmation.",
+      "fix": "Owner action: confirm 순우리말 vs Sino-Korean and the 20-entry cutoff."
+    },
+    {
+      "id": 6,
+      "severity": "NIT",
+      "title": "Clamp bounds are design-chosen",
+      "where": "design.md §3.4, assumption #9",
+      "problem": "first 1..10s, second 1..15s, bracing-prep fixed 2s, countdown 0..30s, native outer bound 1..60s. FR-13 explicitly delegates exact bounds to the design, so these are legitimate design calls; flagged only for owner acceptance.",
+      "fix": "Owner action: confirm the clamp bounds are acceptable."
+    }
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/native-engine-refactor/design-review.md"
+}
