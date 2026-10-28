@@ -1,0 +1,24 @@
+{
+  "id": "FEAT-003",
+  "type": "chore",
+  "description": "Audio assets & tooling (NFR-9; supports spec strategies 3 and 4). Rework tool/render_audio.py to stop rendering half-second per-duration phase WAVs and instead produce two short one-shot breathing Cues and two short single-tick metronome sources from the EXISTING source MP3s (no new recordings), then regenerate and commit the new rendered set. Independent of the Dart/native code changes (it only changes files under tool/ and assets/audio/rendered/), but the iOS engine (FEAT-004) consumes the new asset keys, so it is ordered before FEAT-004.",
+  "status": "completed",
+  "steps": [
+    "Rework tool/render_audio.py: remove the per-duration half-second render loop (contraction_2..10, release_2..16), the phase(...) function and the half/tempo-fit machinery, and the '27 cues / 0.5s resolution' print line (FR-8, AC-8.3).",
+    "Add two short one-shot Cue renders: trim assets/audio/source/inhale.mp3 -> assets/audio/rendered/inhale.wav and assets/audio/source/exhale.mp3 -> assets/audio/rendered/exhale.wav, each ~0.6-0.9s with short fade in/out to avoid clicks; NO tempo-fitting to any phase duration (the Cue is time-independent).",
+    "Add two short tick renders from the EXISTING beats (no new recording, AC-4.1/NFR-9.1): trim assets/audio/source/contraction_beat.mp3 -> assets/audio/rendered/tick_active.wav and assets/audio/source/release_beat.mp3 -> assets/audio/rendered/tick_return.wav, each a single short tick ~0.1-0.2s (native repeats it per second; render a single tick, not a pre-looped track).",
+    "Delete the obsolete rendered WAVs from assets/audio/rendered/: all contraction_* and release_* , preparation_tick, preparation_start, start_gap.",
+    "Run `python3 tool/render_audio.py` to regenerate and COMMIT the new WAVs so app builds need no ffmpeg (AC-NFR-9.2). Confirm pubspec.yaml's assets/audio/rendered/ glob already covers them (no pubspec change). If ffmpeg is unavailable in the sandbox, hand-produce the four short WAVs by the simplest reliable means and record that in findings."
+  ],
+  "acceptance_criteria": [
+    "assets/audio/rendered/ contains exactly inhale.wav, exhale.wav, tick_active.wav, tick_return.wav and none of the old contraction_*/release_*/preparation_*/start_gap WAVs.",
+    "tool/render_audio.py contains no half-second per-duration loop and renders only the four new assets from existing sources (no new recordings).",
+    "The Flutter asset glob still resolves (no pubspec.yaml change needed) and `fvm flutter test` continues to pass."
+  ],
+  "verification": [
+    "python3 tool/render_audio.py  (produces exactly the four new WAVs; or, if ffmpeg is unavailable, the four WAVs are present by a documented fallback)",
+    "fvm flutter test  (suite still passes with the regenerated asset directory)"
+  ],
+  "blocked_reason": null,
+  "findings": "ffmpeg WAS available in this environment (ffmpeg 9.0.1 at /opt/homebrew/bin/ffmpeg), so the four WAVs were rendered natively by `python3 tool/render_audio.py` — no fallback needed. render_audio.py was rewritten: removed the per-duration half-second render loop (contraction_2..10, release_2..16), the phase()/tempo_filter()/half machinery, the preparation_tick/preparation_start/start_gap renders, and the '27 cues / 0.5s resolution' print line. It now renders exactly four short, time-independent mono 44,100Hz PCM assets from the EXISTING assets/audio/source/*.mp3 (no new recordings): inhale.wav and exhale.wav (one-shot breathing cues trimmed to <=0.9s with 10ms fade in/out) and tick_active.wav (from contraction_beat.mp3) and tick_return.wav (from release_beat.mp3) as single ticks trimmed to <=0.2s. Deleted all obsolete rendered WAVs (contraction_*, release_*, preparation_tick, preparation_start, start_gap). assets/audio/rendered/ now contains EXACTLY: exhale.wav (79424B, ~0.9s), inhale.wav (79424B, ~0.9s), tick_active.wav (17684B, ~0.2s), tick_return.wav (17684B, ~0.2s). pubspec.yaml needed no change (glob assets/audio/rendered/ still covers them). `fvm flutter test` => all 50 tests pass with the regenerated asset directory."
+}

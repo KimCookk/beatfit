@@ -1,13 +1,16 @@
-"""Render the supplied breath/beat recordings into exact-duration offline cues.
+"""Render the supplied breath/beat recordings into short offline assets.
 
 Run after replacing assets/audio/source/*.mp3. Requires ffmpeg on PATH.
-Pitch is preserved when fitting a breath to the configured phase duration.
 Rendered WAVs are committed so app builds do not require ffmpeg.
+
+The new set is time-independent: the Phase Clock (native) drives timing and the
+audio merely follows it. We render two short one-shot breathing Cues and two
+single-tick metronome sources that native repeats per second.
+
+New rendered set: inhale.wav, exhale.wav, tick_active.wav, tick_return.wav.
 """
 from array import array
 from pathlib import Path
-import argparse
-import math
 import shutil
 import subprocess
 import sys
@@ -18,13 +21,24 @@ SOURCE = ROOT / "assets/audio/source"
 OUTPUT = ROOT / "assets/audio/rendered"
 RATE = 44100
 
+# Short one-shot breathing cues: (output, source, max seconds, gain).
+CUES = [
+    ("inhale.wav", "inhale.mp3", 0.9, 0.6),
+    ("exhale.wav", "exhale.mp3", 0.9, 0.6),
+]
+# Single metronome ticks; native repeats one tick per second.
+TICKS = [
+    ("tick_active.wav", "contraction_beat.mp3", 0.2, 0.65),
+    ("tick_return.wav", "release_beat.mp3", 0.2, 0.65),
+]
+# Fade applied to both ends to avoid clicks when trimming/padding (seconds).
+FADE_SECONDS = 0.01
 
-def decode(path, filters=None):
-    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path)]
-    if filters:
-        args += ["-af", filters]
+
+def decode(path):
     result = subprocess.run(
-        args + ["-f", "s16le", "-ac", "1", "-ar", str(RATE), "pipe:1"],
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path),
+         "-f", "s16le", "-ac", "1", "-ar", str(RATE), "pipe:1"],
         check=True, capture_output=True,
     )
     samples = array("h", result.stdout)
@@ -33,18 +47,6 @@ def decode(path, filters=None):
     if not samples:
         raise ValueError(f"Empty recording: {path.name}")
     return samples
-
-
-def tempo_filter(ratio):
-    values = []
-    while ratio > 2:
-        values.append(2)
-        ratio /= 2
-    while ratio < 0.5:
-        values.append(0.5)
-        ratio /= 0.5
-    values.append(ratio)
-    return ",".join(f"atempo={value:.10f}" for value in values)
 
 
 def normalize(samples, target):
@@ -63,50 +65,25 @@ def write(name, samples):
         output.writeframes(pcm.tobytes())
 
 
-def phase(name, half, breath, beat, every_second):
-    seconds = half / 2.0
-    original = decode(SOURCE / breath)
-    ratio = (len(original) / RATE) / seconds
-    fitted = normalize(decode(SOURCE / breath, tempo_filter(ratio)), 0.16)
-    total = round(seconds * RATE)                  # 0.5배수 → 항상 정수
+def render(name, source, max_seconds, gain):
+    fitted = normalize(decode(SOURCE / source), gain)
+    total = min(len(fitted), round(max_seconds * RATE))
+    fade = max(1, round(FADE_SECONDS * RATE))
     result = [0.0] * total
-    for i, value in enumerate(fitted[:total]):
-        # Fade boundaries to prevent clicks when a clip is padded or trimmed.
-        fade = min(1.0, i / (RATE * 0.01), (total - 1 - i) / (RATE * 0.01))
-        result[i] = value * max(0, fade)
-    rhythm = normalize(decode(SOURCE / beat), 0.65)
-    # 매초 비트: 정수 길이는 종전과 동일(0..n-1), 반초 꼬리만 신규.
-    beats = int(math.ceil(seconds)) if every_second else 1
-    for second in range(beats):
-        offset = second * RATE
-        if offset >= total:
-            break
-        for i, value in enumerate(rhythm[:RATE]):
-            if offset + i < total:
-                result[offset + i] += value
-    assert len(result) == total
-    assert all(math.isfinite(value) and abs(value) <= 1 for value in result)
-    write(f"{name}_{half}.wav", result)            # 반초 파일명
+    for i in range(total):
+        envelope = min(1.0, (i + 1) / fade, (total - i) / fade)
+        result[i] = fitted[i] * max(0.0, envelope)
+    write(name, result)
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--phase-start-only", action="store_true")
-    args = parser.parse_args()
     if not shutil.which("ffmpeg"):
         raise SystemExit("Install ffmpeg to regenerate audio assets.")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    for half in range(2, 11):   # 수축 1.0~5.0초, 0.5 단위 → 반초 2..10 (9개)
-        phase("contraction", half, "exhale.mp3", "contraction_beat.mp3", not args.phase_start_only)
-    for half in range(2, 17):   # 이완 1.0~8.0초 → 반초 2..16 (15개)
-        phase("release", half, "inhale.mp3", "release_beat.mp3", not args.phase_start_only)
-    for name, source in [("preparation_tick", "contraction_beat.mp3"),
-                         ("preparation_start", "release_beat.mp3")]:
-        beat = normalize(decode(SOURCE / source), 0.65)
-        # The final second contains only the start cue, never tick + start.
-        write(f"{name}.wav", beat[:RATE] + [0.0] * max(0, RATE - len(beat)))
-    write("start_gap.wav", [0.0] * RATE)
-    print("Rendered 27 mono PCM cues at 44,100 Hz; contraction/release use 0.5s (half-second) resolution.")
+    for name, source, max_seconds, gain in CUES + TICKS:
+        render(name, source, max_seconds, gain)
+    print("Rendered 4 mono PCM assets at 44,100 Hz: "
+          "inhale.wav, exhale.wav, tick_active.wav, tick_return.wav.")
 
 
 if __name__ == "__main__":
