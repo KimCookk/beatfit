@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'exercise.dart';
+import 'session_plan.dart';
 import 'ui/rep_theme.dart';
 import 'ui/settings_screen.dart';
 import 'ui/session_screen.dart';
@@ -33,8 +35,20 @@ class WorkoutHome extends StatefulWidget {
   State<WorkoutHome> createState() => _WorkoutHomeState();
 }
 
+/// Session lifecycle states that put the app into the workout (session) view
+/// rather than the settings screen (design §5.4).
+const _workoutStates = {
+  SessionState.reminder,
+  SessionState.countdown,
+  SessionState.breathingPreparation,
+  SessionState.firstPhase,
+  SessionState.secondPhase,
+  SessionState.repCompleted,
+  SessionState.paused,
+};
+
 class _WorkoutHomeState extends State<WorkoutHome> {
-  WorkoutSettings _settings = const WorkoutSettings();
+  ExerciseSessionConfiguration _config = ExerciseSessionConfiguration();
   bool _loading = true;
   bool _busy = false;
   bool _workout = false;
@@ -43,46 +57,51 @@ class _WorkoutHomeState extends State<WorkoutHome> {
   @override
   void initState() {
     super.initState();
-    widget.platform.state.addListener(_onState);
+    widget.platform.snapshot.addListener(_onSnapshot);
     _load();
   }
 
   @override
   void dispose() {
-    widget.platform.state.removeListener(_onState);
+    widget.platform.snapshot.removeListener(_onSnapshot);
     super.dispose();
   }
 
-  void _onState() {
-    final state = widget.platform.state.value;
+  SessionSnapshot get _snapshot => widget.platform.snapshot.value;
+
+  void _onSnapshot() {
+    final snapshot = _snapshot;
     if (!mounted) return;
     setState(() {
-      if (state.status == WorkoutStatus.idle) _workout = false;
-      if (state.status == WorkoutStatus.error) {
-        _error = state.message ?? '소리를 재생하지 못했어요. 다시 시작해주세요.';
-        _workout = false;
-      }
-      if (!state.preview &&
-          {
-            WorkoutStatus.running,
-            WorkoutStatus.preparing,
-            WorkoutStatus.paused,
-          }.contains(state.status)) {
-        _workout = true;
+      switch (snapshot.state) {
+        case SessionState.idle:
+        case SessionState.stopped:
+        case SessionState.completed:
+          _workout = false;
+        case SessionState.error:
+          _error = snapshot.message ?? '소리를 재생하지 못했어요. 다시 시작해주세요.';
+          _workout = false;
+        case SessionState.unsupported:
+          // Terminal: keep the session view so its no-retry card is shown.
+          _workout = true;
+        default:
+          if (!snapshot.isPreview && _workoutStates.contains(snapshot.state)) {
+            _workout = true;
+          }
       }
     });
   }
 
   Future<void> _load() async {
     try {
-      final settings = await widget.platform.loadSettings();
+      final config = await widget.platform.loadSettings();
       if (!mounted) return;
       setState(() {
-        _settings = settings;
+        _config = config;
         _loading = false;
         _error = null;
       });
-      _onState();
+      _onSnapshot();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -113,11 +132,13 @@ class _WorkoutHomeState extends State<WorkoutHome> {
   }
 
   Future<void> _start({bool preview = false}) => _perform(() async {
-    // Stop preview before replacing its audio or editing saved settings.
+    // Stop any running preview before replacing its audio or editing settings.
     await widget.platform.stop();
-    await widget.platform.saveSettings(_settings);
+    await widget.platform.saveSettings(_config);
     if (mounted) setState(() => _workout = !preview);
-    await widget.platform.start(_settings, preview: preview);
+    final exercise = ExerciseRepository.byId(_config.exerciseId);
+    final plan = buildPlan(exercise, _config, isPreview: preview);
+    await widget.platform.start(plan);
   });
 
   Future<void> _stop() => _perform(() async {
@@ -125,19 +146,19 @@ class _WorkoutHomeState extends State<WorkoutHome> {
     if (mounted) setState(() => _workout = false);
   });
 
-  Future<void> _change(WorkoutSettings settings) async {
+  Future<void> _change(ExerciseSessionConfiguration config) async {
     if (_busy) return;
-    if (widget.platform.state.value.preview) await _stop();
+    if (_snapshot.isPreview) await _stop();
     if (!mounted) return;
-    setState(() => _settings = settings);
-    await _perform(() => widget.platform.saveSettings(settings));
+    setState(() => _config = config);
+    await _perform(() => widget.platform.saveSettings(config));
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.platform.state.value;
+    final snapshot = _snapshot;
     return PopScope(
-      canPop: !_workout && !state.preview,
+      canPop: !_workout && !snapshot.isPreview,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _stop();
       },
@@ -151,31 +172,31 @@ class _WorkoutHomeState extends State<WorkoutHome> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _workout
-                ? _workoutView(state)
-                : _settingsView(state),
+                ? _workoutView(snapshot)
+                : _settingsView(snapshot),
           ),
         ),
       ),
     );
   }
 
-  Widget _settingsView(WorkoutState state) => RepSettingsScreen(
-    settings: _settings,
+  Widget _settingsView(SessionSnapshot snapshot) => RepSettingsScreen(
+    config: _config,
     busy: _busy,
-    preview: state.preview,
+    preview: snapshot.isPreview,
     error: _error,
     onChange: _change,
     onStart: () => _start(),
-    onPreview: state.preview ? _stop : () => _start(preview: true),
+    onPreview: snapshot.isPreview ? _stop : () => _start(preview: true),
     onReload: _load,
   );
 
-  Widget _workoutView(WorkoutState state) => RepSessionScreen(
-    state: state,
+  Widget _workoutView(SessionSnapshot snapshot) => RepSessionScreen(
+    snapshot: snapshot,
     busy: _busy,
-    exerciseName: ExerciseCatalog.byId(_settings.exerciseId).displayName,
+    exerciseName: ExerciseRepository.byId(_config.exerciseId).name,
     onPauseOrResume: () => _perform(
-      state.status == WorkoutStatus.paused
+      snapshot.state == SessionState.paused
           ? widget.platform.resume
           : widget.platform.pause,
     ),

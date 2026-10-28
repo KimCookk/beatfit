@@ -1,35 +1,41 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rep_breath/exercise.dart';
 import 'package:rep_breath/main.dart';
+import 'package:rep_breath/session_plan.dart';
 import 'package:rep_breath/ui/session_screen.dart';
 import 'package:rep_breath/workout.dart';
 
-class FakeWorkout extends WorkoutPlatform {
+class FakeWorkout implements WorkoutPlatform {
   @override
-  final ValueNotifier<WorkoutState> state = ValueNotifier(const WorkoutState());
-  WorkoutSettings saved = const WorkoutSettings();
+  final ValueNotifier<SessionSnapshot> snapshot = ValueNotifier(
+    const SessionSnapshot(),
+  );
+  ExerciseSessionConfiguration saved = ExerciseSessionConfiguration();
   @override
-  Future<WorkoutSettings> loadSettings() async => saved;
+  Future<ExerciseSessionConfiguration> loadSettings() async => saved;
   @override
-  Future<void> saveSettings(WorkoutSettings settings) async => saved = settings;
+  Future<void> saveSettings(ExerciseSessionConfiguration cfg) async =>
+      saved = cfg;
   @override
-  Future<void> start(WorkoutSettings settings, {bool preview = false}) async {
-    state.value = WorkoutState(status: WorkoutStatus.running, preview: preview);
-  }
-
+  Future<void> start(SessionPlan plan) async =>
+      snapshot.value = SessionSnapshot(
+        state: plan.isPreview ? SessionState.idle : SessionState.firstPhase,
+        isPreview: plan.isPreview,
+      );
   @override
   Future<void> pause() async =>
-      state.value = const WorkoutState(status: WorkoutStatus.paused);
+      snapshot.value = const SessionSnapshot(state: SessionState.paused);
   @override
   Future<void> resume() async =>
-      state.value = const WorkoutState(status: WorkoutStatus.preparing);
+      snapshot.value = const SessionSnapshot(state: SessionState.firstPhase);
   @override
-  Future<void> stop() async => state.value = const WorkoutState();
+  Future<void> stop() async =>
+      snapshot.value = const SessionSnapshot(state: SessionState.stopped);
 }
 
 /// Use a tall viewport so the settings ListView lays out without the default
-/// 800x600 harness obscuring list items (the same reason the pre-existing
-/// settings-viewport tests mis-hit-test).
+/// 800x600 harness obscuring list items.
 void useTallViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(1200, 2400);
   tester.view.devicePixelRatio = 1;
@@ -45,7 +51,26 @@ Future<void> tapVisible(WidgetTester tester, String text) async {
 }
 
 void main() {
-  testWidgets('mode toggle defaults to 준비 모드 and switches on tap', (
+  testWidgets('reminder toggle defaults off and flips on tap', (tester) async {
+    useTallViewport(tester);
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+
+    // Reminder is OFF by default (§3.4).
+    expect(platform.saved.reminderEnabled, isFalse);
+
+    final reminderToggle = find.descendant(
+      of: find.ancestor(of: find.text('리마인더'), matching: find.byType(Row)),
+      matching: find.byType(Switch),
+    );
+    await tester.ensureVisible(reminderToggle);
+    await tester.tap(reminderToggle);
+    await tester.pumpAndSettle();
+    expect(platform.saved.reminderEnabled, isTrue);
+  });
+
+  testWidgets('breathing toggle shows the exact helper text and is on', (
     tester,
   ) async {
     useTallViewport(tester);
@@ -53,80 +78,56 @@ void main() {
     await tester.pumpWidget(RepBreathApp(platform: platform));
     await tester.pumpAndSettle();
 
-    // Default selection is preparation mode.
-    expect(platform.saved.mode, WorkoutMode.preparation);
+    // Breathing guidance ON by default with the verbatim helper copy.
+    expect(platform.saved.breathingCueEnabled, isTrue);
+    expect(find.text('동작이 바뀔 때 들이마시고 내쉬는 타이밍을 알려드려요.'), findsOneWidget);
 
-    Semantics modeSemantics(String label) => tester
-        .widgetList<Semantics>(
-          find.ancestor(of: find.text(label), matching: find.byType(Semantics)),
-        )
-        .firstWhere((s) => s.properties.inMutuallyExclusiveGroup == true);
-
-    // The toggle uses the same semantics treatment as the 시작 순서 segment.
-    expect(modeSemantics('준비 모드').properties.selected, isTrue);
-    expect(modeSemantics('리마인더 모드').properties.selected, isFalse);
-    expect(modeSemantics('준비 모드').properties.inMutuallyExclusiveGroup, isTrue);
-
-    // 45px+ tap target, matching the start-order toggle.
-    final box = find.ancestor(
-      of: find.text('리마인더 모드'),
-      matching: find.byType(ConstrainedBox),
+    final breathingToggle = find.descendant(
+      of: find.ancestor(of: find.text('호흡 안내'), matching: find.byType(Row)),
+      matching: find.byType(Switch),
     );
-    expect(
-      tester.widget<ConstrainedBox>(box.first).constraints.minHeight,
-      greaterThanOrEqualTo(45),
-    );
-
-    await tapVisible(tester, '리마인더 모드');
-    expect(platform.saved.mode, WorkoutMode.reminder);
-    expect(modeSemantics('리마인더 모드').properties.selected, isTrue);
-    expect(modeSemantics('준비 모드').properties.selected, isFalse);
+    await tester.ensureVisible(breathingToggle);
+    await tester.tap(breathingToggle);
+    await tester.pumpAndSettle();
+    expect(platform.saved.breathingCueEnabled, isFalse);
   });
 
-  testWidgets(
-    'exercise dropdown is disabled in prep mode, enabled in reminder',
-    (tester) async {
-      useTallViewport(tester);
-      final platform = FakeWorkout();
-      await tester.pumpWidget(RepBreathApp(platform: platform));
-      await tester.pumpAndSettle();
+  testWidgets('exercise dropdown is always active with the seven items', (
+    tester,
+  ) async {
+    useTallViewport(tester);
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
 
-      DropdownButton<String> dropdown() => tester
-          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>));
+    DropdownButton<String> dropdown() => tester.widget<DropdownButton<String>>(
+      find.byType(DropdownButton<String>),
+    );
 
-      // Three items driven by the catalog.
-      expect(dropdown().items!.length, 3);
+    expect(dropdown().items!.length, 7);
+    // Always enabled — the flow is always exercise-based.
+    expect(dropdown().onChanged, isNotNull);
+    expect(dropdown().items!.map((i) => i.value).toList(), [
+      'chestPress',
+      'latPulldown',
+      'shoulderPress',
+      'legPress',
+      'legCurl',
+      'bicepCurl',
+      'squat',
+    ]);
+  });
 
-      // Disabled (onChanged == null) in preparation mode.
-      expect(dropdown().onChanged, isNull);
-
-      await tapVisible(tester, '리마인더 모드');
-      // Enabled in reminder mode.
-      expect(dropdown().onChanged, isNotNull);
-
-      // The three display names are available on the menu items.
-      expect(dropdown().items!.map((i) => i.value).toList(), [
-        'ex1',
-        'ex2',
-        'ex3',
-      ]);
-    },
-  );
-
-  testWidgets('guidance phase renders a minimal label with no ring or number', (
+  testWidgets('reminder phase renders a minimal label with no ring or number', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: RepSessionScreen(
-            state: const WorkoutState(
-              status: WorkoutStatus.preparing,
-              phase: 'guidance',
-              remaining: 0,
-            ),
+            snapshot: const SessionSnapshot(state: SessionState.reminder),
             busy: false,
-            exerciseName: '운동1',
+            exerciseName: '체스트 프레스',
             onPauseOrResume: () {},
             onStop: () {},
           ),
@@ -135,7 +136,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('운동1'), findsOneWidget);
+    expect(find.text('체스트 프레스'), findsOneWidget);
     expect(find.text('자세를 준비하세요'), findsOneWidget);
     expect(find.byKey(const ValueKey('workout-count')), findsNothing);
     expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);

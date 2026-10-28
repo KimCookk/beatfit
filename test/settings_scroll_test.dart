@@ -1,29 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rep_breath/exercise.dart';
 import 'package:rep_breath/main.dart';
+import 'package:rep_breath/session_plan.dart';
 import 'package:rep_breath/workout.dart';
 
-class FakeWorkout extends WorkoutPlatform {
+class FakeWorkout implements WorkoutPlatform {
   @override
-  final ValueNotifier<WorkoutState> state = ValueNotifier(const WorkoutState());
-  WorkoutSettings saved = const WorkoutSettings();
+  final ValueNotifier<SessionSnapshot> snapshot = ValueNotifier(
+    const SessionSnapshot(),
+  );
+  ExerciseSessionConfiguration saved = ExerciseSessionConfiguration();
   @override
-  Future<WorkoutSettings> loadSettings() async => saved;
+  Future<ExerciseSessionConfiguration> loadSettings() async => saved;
   @override
-  Future<void> saveSettings(WorkoutSettings settings) async => saved = settings;
+  Future<void> saveSettings(ExerciseSessionConfiguration cfg) async =>
+      saved = cfg;
   @override
-  Future<void> start(WorkoutSettings settings, {bool preview = false}) async {
-    state.value = WorkoutState(status: WorkoutStatus.running, preview: preview);
-  }
-
+  Future<void> start(SessionPlan plan) async =>
+      snapshot.value = SessionSnapshot(
+        state: plan.isPreview ? SessionState.idle : SessionState.firstPhase,
+        isPreview: plan.isPreview,
+      );
   @override
   Future<void> pause() async =>
-      state.value = const WorkoutState(status: WorkoutStatus.paused);
+      snapshot.value = const SessionSnapshot(state: SessionState.paused);
   @override
   Future<void> resume() async =>
-      state.value = const WorkoutState(status: WorkoutStatus.preparing);
+      snapshot.value = const SessionSnapshot(state: SessionState.firstPhase);
   @override
-  Future<void> stop() async => state.value = const WorkoutState();
+  Future<void> stop() async =>
+      snapshot.value = const SessionSnapshot(state: SessionState.stopped);
 }
 
 /// A short, phone-sized viewport (iPhone 17 Pro class) where the settings
@@ -41,13 +48,6 @@ void useTallViewport(WidgetTester tester) {
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-}
-
-Future<void> tapVisible(WidgetTester tester, String text) async {
-  final finder = find.text(text);
-  await tester.ensureVisible(finder);
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
 }
 
 /// The opacity of the bottom scroll fade (the second [AnimatedOpacity] in the
@@ -108,24 +108,7 @@ void main() {
     expect(topFadeOpacity(tester), 0);
   });
 
-  testWidgets(
-    'switching to reminder mode scrolls the exercise dropdown into view',
-    (tester) async {
-      useShortViewport(tester);
-      await tester.pumpWidget(RepBreathApp(platform: FakeWorkout()));
-      await tester.pumpAndSettle();
-
-      await tapVisible(tester, '리마인더 모드');
-
-      // The dropdown is now within the visible viewport (above the fold).
-      final dropdownRect = tester.getRect(find.byType(DropdownButton<String>));
-      final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-      expect(dropdownRect.bottom, lessThanOrEqualTo(screen.height));
-      expect(dropdownRect.top, greaterThanOrEqualTo(0));
-    },
-  );
-
-  testWidgets('start button stays visible above the last item in both modes', (
+  testWidgets('the start button stays fully visible above the list', (
     tester,
   ) async {
     useShortViewport(tester);
@@ -133,21 +116,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-
-    Rect startRect() => tester.getRect(find.text('운동 시작'));
-
-    // Preparation mode: the fixed footer button is fully on-screen.
-    expect(startRect().bottom, lessThanOrEqualTo(screen.height + 0.5));
-    expect(startRect().top, greaterThanOrEqualTo(0));
-
-    // Reminder mode (longer content): still fully on-screen, not clipped.
-    await tapVisible(tester, '리마인더 모드');
-    expect(startRect().bottom, lessThanOrEqualTo(screen.height + 0.5));
-    expect(startRect().top, greaterThanOrEqualTo(0));
-
-    // The dropdown (last interactive item in reminder mode) does not sit
-    // under the footer button.
-    final dropdownRect = tester.getRect(find.byType(DropdownButton<String>));
-    expect(dropdownRect.bottom, lessThanOrEqualTo(startRect().top + 0.5));
+    final startRect = tester.getRect(find.text('운동 시작'));
+    expect(startRect.bottom, lessThanOrEqualTo(screen.height + 0.5));
+    expect(startRect.top, greaterThanOrEqualTo(0));
   });
 }

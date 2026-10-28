@@ -2,12 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../workout.dart';
+import '../exercise.dart';
+import '../session_plan.dart';
 import 'rep_theme.dart';
 
 class RepSessionScreen extends StatelessWidget {
   const RepSessionScreen({
-    required this.state,
+    required this.snapshot,
     required this.busy,
     required this.onPauseOrResume,
     required this.onStop,
@@ -15,185 +16,312 @@ class RepSessionScreen extends StatelessWidget {
     super.key,
   });
 
-  final WorkoutState state;
+  final SessionSnapshot snapshot;
   final bool busy;
   final VoidCallback onPauseOrResume;
   final VoidCallback onStop;
-  // Selected exercise's display name, used only by the guidance phase label.
+  // Selected exercise's display name, used by the reminder phase label.
   final String? exerciseName;
 
-  bool get _paused => state.status == WorkoutStatus.paused;
-  bool get _guidance => state.phase == 'guidance';
-  bool get _preparing => state.status == WorkoutStatus.preparing;
-  bool get _release => state.phase == 'release';
-  // Preparation context covers both an active preparation countdown and a pause
-  // that happened during preparation, so the prep screen presentation persists.
-  bool get _inPreparationContext =>
-      _preparing || (_paused && state.phase == 'preparation');
-  String get _assetState => _inPreparationContext
-      ? 'preparation'
-      : _paused
-      ? 'paused'
-      : _release
-      ? 'release'
-      : 'contraction';
+  SessionState get _state => snapshot.state;
+  bool get _paused => _state == SessionState.paused;
+  bool get _reminder => _state == SessionState.reminder;
+  bool get _countdown => _state == SessionState.countdown;
+  bool get _unsupported => _state == SessionState.unsupported;
+  bool get _error => _state == SessionState.error;
+
+  // The active-phase states that drive the big rep-count + ring layout.
+  static const _phaseStates = {
+    SessionState.breathingPreparation,
+    SessionState.firstPhase,
+    SessionState.secondPhase,
+    SessionState.repCompleted,
+  };
+
+  /// Glow PNG asset lookup keyed by the NEW `currentPhaseType`/lifecycle state.
+  ///
+  /// LEGACY-INTERNAL UI KEYS (finding #13): the retained filenames
+  /// `contraction_glow`/`release_glow`/`preparation_glow`/`paused_glow` are
+  /// internal asset names only — the lookup is keyed by the new
+  /// `currentPhaseType`, NOT a behavior branch on the old contraction/release
+  /// *model*. Do not mistake these names for the old phase strings surviving.
+  String get _assetState {
+    if (_paused) return 'paused';
+    if (_countdown || _reminder) return 'preparation';
+    return snapshot.currentPhaseType == PhaseType.returnMovement
+        ? 'release'
+        : 'contraction';
+  }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Expanded(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final scale = (constraints.maxWidth / 390).clamp(0.65, 1.25);
-            final glowWidth = switch (_assetState) {
-              'contraction' => 296.0,
-              'preparation' => 388.0,
-              _ => 390.0,
-            };
-            final glowHeight = switch (_assetState) {
-              'contraction' => 296.0,
-              'preparation' => 388.0,
-              'release' => 472.0,
-              _ => 404.0,
-            };
-            return Stack(
-              clipBehavior: Clip.hardEdge,
-              children: [
-                Positioned(
-                  left: (constraints.maxWidth - glowWidth * scale) / 2,
-                  top:
-                      constraints.maxHeight *
-                          (_inPreparationContext || _paused ? 0.489 : 0.474) -
-                      glowHeight * scale / 2,
-                  width: glowWidth * scale,
-                  height: glowHeight * scale,
-                  child: IgnorePointer(
-                    child: Image.asset(
-                      'assets/design/${_assetState}_glow.png',
-                      fit: BoxFit.fill,
-                      excludeFromSemantics: true,
-                      gaplessPlayback: true,
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: (constraints.maxHeight - 32).clamp(
-                          0,
-                          double.infinity,
-                        ),
+  Widget build(BuildContext context) {
+    // Terminal / non-workout lifecycle cards short-circuit the phase layout.
+    if (_unsupported) {
+      return _TerminalCard(
+        message: snapshot.message ?? 'iOS 전용 기능이에요. iOS 기기에서 사용해주세요.',
+        onStop: onStop,
+      );
+    }
+    if (_error) {
+      return _ErrorCard(
+        message: snapshot.message ?? '소리를 재생하지 못했어요. 다시 시작해주세요.',
+        onStop: onStop,
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = (constraints.maxWidth / 390).clamp(0.65, 1.25);
+              final glowWidth = switch (_assetState) {
+                'contraction' => 296.0,
+                'preparation' => 388.0,
+                _ => 390.0,
+              };
+              final glowHeight = switch (_assetState) {
+                'contraction' => 296.0,
+                'preparation' => 388.0,
+                'release' => 472.0,
+                _ => 404.0,
+              };
+              final highCtx = _countdown || _reminder || _paused;
+              return Stack(
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  Positioned(
+                    left: (constraints.maxWidth - glowWidth * scale) / 2,
+                    top:
+                        constraints.maxHeight * (highCtx ? 0.489 : 0.474) -
+                        glowHeight * scale / 2,
+                    width: glowWidth * scale,
+                    height: glowHeight * scale,
+                    child: IgnorePointer(
+                      child: Image.asset(
+                        'assets/design/${_assetState}_glow.png',
+                        fit: BoxFit.fill,
+                        excludeFromSemantics: true,
+                        gaplessPlayback: true,
                       ),
-                      child: Center(child: _phaseView(constraints.maxWidth)),
                     ),
                   ),
-                ),
-              ],
-            );
-          },
+                  Positioned.fill(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: (constraints.maxHeight - 32).clamp(
+                            0,
+                            double.infinity,
+                          ),
+                        ),
+                        child: Center(child: _phaseView(constraints.maxWidth)),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
-      ),
-      Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: RepActionButton(
-                    label: _paused ? '재개' : '일시정지',
-                    symbol: _paused ? '▶' : 'Ⅱ',
-                    primary: _paused,
-                    onPressed: busy ? null : onPauseOrResume,
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 16, 22, 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: RepActionButton(
+                      label: _paused ? '재개' : '일시정지',
+                      symbol: _paused ? '▶' : 'Ⅱ',
+                      primary: _paused,
+                      onPressed: busy ? null : onPauseOrResume,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: RepActionButton(
-                    label: '정지',
-                    symbol: '■',
-                    onPressed: busy ? null : onStop,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: RepActionButton(
+                      label: '정지',
+                      symbol: '■',
+                      onPressed: busy ? null : onStop,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
-  /// Shared layout for every phase: a top label row, one large tabular
-  /// number, and a bottom helper line. Preparation, contraction, release and
-  /// the paused state differ only in label text/colour, the counted value,
-  /// the unit suffix and the helper copy.
+  /// Shared layout for every phase: a top label row, one large tabular number,
+  /// and a bottom helper line. reminder, countdown, the active phases and the
+  /// paused state differ only in label text/colour, the counted value, the
+  /// unit suffix and the helper copy — all read from [SessionSnapshot].
   Widget _phaseView(double width) {
-    if (_guidance) {
+    if (_reminder) {
+      final name = exerciseName ?? '안내';
       return _PhaseLayout(
         width: width,
         dotAsset: null,
-        label: exerciseName ?? '안내',
+        label: name,
         labelColor: RepTheme.accent,
         value: '',
-        semanticsLabel: '${exerciseName ?? '안내'} 자세를 준비하세요',
+        semanticsLabel: '$name 자세를 준비하세요',
         unit: '',
         helper: '자세를 준비하세요',
         showNumber: false,
       );
     }
-    if (_inPreparationContext) {
-      final pausedPrep = _paused; // paused within the preparation context
+    if (_countdown) {
+      final remaining = snapshot.remainingSecondsInPhase;
       return _PhaseLayout(
         width: width,
         dotAsset: null,
         label: '준비',
         labelColor: RepTheme.accent,
-        value: state.remaining > 0 ? '${state.remaining}' : '…',
-        semanticsLabel: pausedPrep
-            ? '준비 일시정지, 남은 ${state.remaining}초'
-            : '준비 ${state.remaining}초',
+        value: remaining > 0 ? '$remaining' : '…',
+        semanticsLabel: '준비 $remaining초',
         unit: '초',
-        helper: pausedPrep ? '일시정지 · 재개하면 이어서 시작해요' : '초 후 시작',
+        helper: '초 후 시작',
       );
     }
-    // Progress ring is contraction/release only. It fills 0 -> 100% over the
-    // phase length; preparation, pause and the starting gap stay inactive.
+    if (_paused) {
+      return _PhaseLayout(
+        width: width,
+        dotAsset: 'assets/design/paused_dot.png',
+        label: '운동 멈춤',
+        labelColor: RepTheme.foreground,
+        value: '${snapshot.repCount}',
+        semanticsLabel: '안내 횟수 ${snapshot.repCount}회',
+        unit: '회',
+        helper: '호흡을 고르고 준비하세요',
+        showRing: true,
+        ringActive: false,
+        ringReversed: snapshot.currentPhaseType == PhaseType.returnMovement,
+        ringPhaseKey:
+            '${_state.name}-${snapshot.repCount}-${snapshot.currentPhaseType?.name}',
+        ringDuration: _ringDuration,
+      );
+    }
+    // Active phase states ({breathingPreparation, firstPhase, secondPhase,
+    // repCompleted}). The big number is repCount; the label is the action-
+    // language currentPhaseLabel (never 수축/이완). Ring active in phase states.
     final ringActive =
-        !_paused && (_assetState == 'contraction' || _assetState == 'release');
+        _phaseStates.contains(_state) && _state != SessionState.repCompleted;
+    final reversed = snapshot.currentPhaseType == PhaseType.returnMovement;
+    final label = snapshot.currentPhaseLabel.isNotEmpty
+        ? snapshot.currentPhaseLabel
+        : (exerciseName ?? '운동');
     return _PhaseLayout(
       width: width,
       dotAsset: 'assets/design/${_assetState}_dot.png',
-      label: _paused
-          ? '운동 멈춤'
-          : _release
-          ? '이완 · 들이쉬기'
-          : '수축 · 내쉬기',
+      label: label,
       labelColor: RepTheme.foreground,
-      value: '${state.count}',
-      semanticsLabel: '안내 횟수 ${state.count}회',
+      value: '${snapshot.repCount}',
+      semanticsLabel: '안내 횟수 ${snapshot.repCount}회',
       unit: '회',
-      helper: _paused
-          ? '호흡을 고르고 준비하세요'
-          : _release
-          ? '숨을 들이쉬며 힘을 풀어요'
-          : '천천히 힘을 주세요',
+      helper: '$label에 맞춰 호흡하세요',
       showRing: true,
       ringActive: ringActive,
-      ringReversed: _release,
-      ringPhaseKey: '${state.phase}-${state.count}',
-      ringDuration: Duration(
-        milliseconds: (state.phaseSeconds * 1000).round().clamp(300, 60000),
-      ),
+      ringReversed: reversed,
+      ringPhaseKey:
+          '${_state.name}-${snapshot.repCount}-${snapshot.currentPhaseType?.name}',
+      ringDuration: _ringDuration,
     );
   }
+
+  Duration get _ringDuration => Duration(
+    milliseconds: (snapshot.phaseDurationSeconds * 1000).clamp(300, 60000),
+  );
 }
 
-/// One unified phase presentation reused by preparation, contraction, release
-/// and the paused state. Keeps the numeric focal point, tabular figures and
-/// large-text handling identical across phases.
+/// A terminal message card (no retry) shown for `unsupported` — a permanently
+/// unsupported platform (finding #5). Offers only a way back to settings.
+class _TerminalCard extends StatelessWidget {
+  const _TerminalCard({required this.message, required this.onStop});
+
+  final String message;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.phonelink_off, size: 48, color: RepTheme.muted),
+            const SizedBox(height: 20),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                message,
+                key: const ValueKey('unsupported-card'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            RepActionButton(label: '돌아가기', symbol: '←', onPressed: onStop),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The recoverable-error card WITH a retry affordance (stop returns to
+/// settings where the user can start again). Distinct from [_TerminalCard].
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.message, required this.onStop});
+
+  final String message;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 48, color: Color(0xFFFFA59A)),
+            const SizedBox(height: 20),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                message,
+                key: const ValueKey('error-card'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            RepActionButton(label: '다시 시도', symbol: '↻', onPressed: onStop),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// One unified phase presentation reused by reminder, countdown, the active
+/// phases and the paused state. Keeps the numeric focal point, tabular figures
+/// and large-text handling identical across phases.
 class _PhaseLayout extends StatelessWidget {
   const _PhaseLayout({
     required this.width,
@@ -220,13 +348,13 @@ class _PhaseLayout extends StatelessWidget {
   final String semanticsLabel;
   final String unit;
   final String helper;
-  // When false, the number + unit block is omitted entirely (guidance phase).
+  // When false, the number + unit block is omitted entirely (reminder phase).
   final bool showNumber;
-  // Progress ring config (contraction/release only). Preparation omits it.
+  // Progress ring config (active phases only). countdown/reminder omit it.
   final bool showRing;
   final bool ringActive;
-  // Flip the arc gradient color order to visually distinguish the release
-  // (이완) phase from contraction (수축). Harmlessly false everywhere else.
+  // Flip the arc gradient color order to visually distinguish the
+  // returnMovement phase from the active phase. Harmlessly false elsewhere.
   final bool ringReversed;
   final String ringPhaseKey;
   final Duration ringDuration;
@@ -274,7 +402,7 @@ class _PhaseLayout extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           // Ring sits behind the number so it wraps the count without
-          // affecting legibility. Preparation omits it entirely.
+          // affecting legibility. countdown/reminder omit it entirely.
           if (showRing)
             Center(
               child: SizedBox(
@@ -355,10 +483,10 @@ class _PhaseLayout extends StatelessWidget {
   }
 }
 
-/// Thin circular progress ring wrapping the phase number for contraction and
-/// release. Owns its own [AnimationController] so the session screen can stay
+/// Thin circular progress ring wrapping the phase number for the active
+/// phases. Owns its own [AnimationController] so the session screen can stay
 /// stateless. Restarts from 0% whenever a new active [phaseKey] arrives and
-/// shows only the track while inactive (preparation, pause, starting gap).
+/// shows only the track while inactive (countdown, pause, reminder).
 class _PhaseProgressRing extends StatefulWidget {
   const _PhaseProgressRing({
     required this.active,
@@ -368,7 +496,7 @@ class _PhaseProgressRing extends StatefulWidget {
   });
 
   final bool active;
-  // Draw the arc gradient in reversed color order for the release phase.
+  // Draw the arc gradient in reversed color order for the returnMovement phase.
   final bool reversed;
   final String phaseKey;
   final Duration duration;
@@ -434,15 +562,16 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
 /// disc with a soft radial bowl and an edge-highlight lip, a shallow groove
 /// track, and a thick rounded lime arc with a blurred glow halo. The arc
 /// starts at 12 o'clock (-π/2), sweeps clockwise, and its sweep gradient flows
-/// bright→deep lime along the progress head for contraction; [reversed] (the
-/// release phase) swaps the start/end colors so the flow runs deep→bright.
+/// bright→deep lime along the progress head for the active phase; [reversed]
+/// (the returnMovement phase) swaps the start/end colors so the flow runs
+/// deep→bright.
 class _RingPainter extends CustomPainter {
   const _RingPainter({required this.progress, this.reversed = false});
 
   final double progress;
-  // When true (release phase), the arc gradient's start/end colors are swapped
-  // so the flow direction reverses relative to contraction. Same two lime-
-  // family colors, order only.
+  // When true (returnMovement phase), the arc gradient's start/end colors are
+  // swapped so the flow direction reverses relative to the active phase. Same
+  // two lime-family colors, order only.
   final bool reversed;
 
   @override
