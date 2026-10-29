@@ -32,6 +32,7 @@ import os.log
         case "pause": self.engine.pause(); result(nil)
         case "resume": try self.engine.resume(); result(nil)
         case "stop": self.engine.stop(); result(nil)
+        case "requestSnapshot": self.engine.emitCurrentSnapshot(); result(nil)
         default: result(FlutterMethodNotImplemented)
         }
       } catch {
@@ -66,6 +67,7 @@ enum BreathingCue: String {
 private enum SessionState: String {
   case idle
   case reminder
+  case transition
   case countdown
   case breathingPreparation
   case firstPhase
@@ -76,26 +78,6 @@ private enum SessionState: String {
   case completed
   case error
   case unsupported
-}
-
-/// Decoded plan phase. `displayLabel` is an OPAQUE string the engine only echoes back into
-/// snapshots — it is never a branch key (CR-1.3).
-private struct PlanPhase {
-  let type: PhaseType
-  let durationSeconds: Int
-  let breathingCue: BreathingCue
-  let metronomeTickSource: String
-  let displayLabel: String
-  let completesRep: Bool
-}
-
-private struct SessionPlan {
-  let phases: [PlanPhase]
-  let reminderEnabled: Bool
-  let reminderVoiceText: String?
-  let breathingCueEnabled: Bool
-  let countdownSeconds: Int
-  let isPreview: Bool
 }
 
 // MARK: - Beat-grid contract + pure timeline (beat-rhythm design §3.1.1, §4, §5.3, §6.2)
@@ -203,7 +185,7 @@ enum SessionTimeline {
   }
 
   /// min(nextBeatDeadline, endNs, lastHeartbeatNs + 1 s), evaluated on the given cursor (§4.2).
-  private static func nextDeadline(segment: Segment, cursor: ClockCursor) -> UInt64 {
+  static func nextDeadline(segment: Segment, cursor: ClockCursor) -> UInt64 {
     var next = min(segment.endNs, plus(cursor.lastHeartbeatNs, heartbeatNs))
     if segment.beats > 0, cursor.lastBeatFired + 1 < segment.beats {
       let (offset, overflow) = UInt64(cursor.lastBeatFired + 1)
@@ -373,18 +355,24 @@ enum SessionTimeline {
   }
 }
 
-// MARK: - WorkoutEngine (generic executor + single source of truth, §2.1)
+// MARK: - WorkoutEngine (generic executor + single source of truth)
 
-/// The ONLY caller of `emit()`. Holds the decoded phase list and owns every state transition.
-/// Contains ZERO exercise identifiers (AC-NFR-2.1/3.1); phase advance comes ONLY from the
-/// PhaseClock, never from an audio/speech completion callback (AC-NFR-1.1).
+private let engineLog = OSLog(subsystem: "rep_breath", category: "engine")
+private let planErrorMessage = "운동 정보를 불러오지 못했어요. 다시 시작해주세요."
+
+/// The ONLY caller of `emit()`. Holds the decoded plan and owns every state transition.
+/// Contains ZERO exercise identifiers (AC-NFR-2.1/3.1). The segment clock is the time axis:
+/// phase advance and rep increment happen ONLY in `handlePhaseElapsed` (beat-rhythm §4.5); no
+/// audio completion ends a phase. The single audio callback that may end a stage is the reminder
+/// utterance's didFinish, bounded by its cap segment (§3.3).
+/// Threading (§4.2.1): every method runs on main; the clock posts its events to main.
 private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   private let session = AVAudioSession.sharedInstance()
 
   // Collaborators.
-  private lazy var clock = PhaseClock(
-    onTick: { [weak self] in self?.handleClockTick() },
-    onElapse: { [weak self] in self?.handlePhaseElapsed() })
+  private lazy var clock = PhaseClock(onEvent: { [weak self] event, seg in
+    self?.handle(event, seg: seg)
+  })
   private let metronome = MetronomePlayer()
   private let cuePlayer = BreathingCuePlayer()
   private let voice = VoiceGuide()
@@ -395,17 +383,27 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   private var repCount = 0
   private var isPreview = false
   private var message: String?
+  private var lastNowPlayingState: SessionState?
 
-  // Decoded plan.
-  private var phases: [PlanPhase] = []
+  // Decoded plan + start stages (§3.2).
+  private var plan: DecodedPlan?
+  private var startStages: [StartStage] = []
+  private var stageIndex = 0
+
+  // Position (main-owned, §4.2.1).
   private var currentPhaseIndex = 0
-  private var breathingCueEnabled = false
-  private var countdownSeconds = 0
-  private var reminderEnabled = false
-  private var reminderVoiceText: String?
-
-  // Countdown bookkeeping.
+  private var currentBeat = 0                 // 1-based, phase states only
+  private var countdownTotal = 0
   private var countdownRemaining = 0
+  private var transitionType: TransitionType?
+
+  // Async-callback guards (§5.1). Tokens start at 1 (the clock treats 0 as "not armed").
+  private var generation: UInt64 = 0
+  private var segmentToken: UInt64 = 0
+
+  // Pause bookkeeping (§5.3).
+  private var pausedFrom: SessionState?
+  private var frozen: FrozenPosition?
 
   // Session/interruption observers.
   private var observers: [NSObjectProtocol] = []
@@ -450,21 +448,40 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   // MARK: FlutterStreamHandler
 
   func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
-    sink = events; emit(); return nil
+    sink = events; emitCurrentSnapshot(); return nil
   }
 
   func onCancel(withArguments arguments: Any?) -> FlutterError? { sink = nil; return nil }
 
-  // MARK: Settings (§4.3 — five-field config; old keys discarded on read)
+  // MARK: Settings (§6.2 clamp-only, §7 old keys dropped)
 
   private func validatedSettings(_ values: [String: Any]) -> [String: Any] {
-    func clampInt(_ key: String, _ fallback: Int, _ lower: Int, _ upper: Int) -> Int {
-      min(upper, max(lower, (values[key] as? NSNumber)?.intValue ?? fallback))
+    func number(_ raw: Any?) -> Double? {
+      guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+      let d = n.doubleValue
+      return d.isFinite ? d : nil
+    }
+    // 리듬 간격: tenths 5..20 (0.5–2.0 s), default/NaN → 1.0. Pre-clamped so huge values can't trap.
+    let intervalSeconds = number(values["beatIntervalSeconds"]) ?? 1.0
+    let tenths = min(20.0, max(5.0, (min(100.0, max(-100.0, intervalSeconds)) * 10).rounded()))
+    let countdown = number(values["countdownSeconds"]).map { min(15.0, max(0.0, $0.rounded())) } ?? 5
+
+    // phaseBeatCounts: opaque keys (non-empty, ≤ 64 chars, ≤ 32 entries); values exactly two
+    // numbers each clamped 1..5; anything else dropped. Never a branch key.
+    var beatCounts: [String: [Int]] = [:]
+    if let raw = values["phaseBeatCounts"] as? [String: Any] {
+      for key in raw.keys.sorted() where !key.isEmpty && key.count <= 64 {
+        guard beatCounts.count < 32 else { break }
+        guard let pair = raw[key] as? [Any], pair.count == 2 else { continue }
+        let beats = pair.compactMap(number).map { Int(min(5.0, max(1.0, $0.rounded()))) }
+        if beats.count == 2 { beatCounts[key] = beats }
+      }
     }
     return [
       "exerciseId": values["exerciseId"] as? String ?? "chestPress",
-      "firstPhaseDuration": clampInt("firstPhaseDuration", 2, 1, 10),
-      "secondPhaseDuration": clampInt("secondPhaseDuration", 3, 1, 15),
+      "beatIntervalSeconds": tenths / 10.0,
+      "phaseBeatCounts": beatCounts,
+      "countdownSeconds": Int(countdown),
       "reminderEnabled": values["reminderEnabled"] as? Bool ?? false,
       "breathingCueEnabled": values["breathingCueEnabled"] as? Bool ?? true,
     ]
@@ -474,34 +491,43 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     validatedSettings(UserDefaults.standard.dictionary(forKey: "workoutConfig") ?? [:])
   }
 
+  /// Replaces the whole dictionary, so the old firstPhaseDuration/secondPhaseDuration keys are
+  /// dropped on the first save (§7).
   func saveSettings(_ values: [String: Any]) {
     UserDefaults.standard.set(validatedSettings(values), forKey: "workoutConfig")
   }
 
-  // MARK: Control surface (§1.4)
+  // MARK: Control surface
 
-  /// Decode {plan: <map>}, defensively validate (§2.8), activate the session + keep-alive, and
-  /// begin the start sequence (reminder → countdown → phase 0).
+  /// Decode {plan: <map>}, validate (§6.2) BEFORE activation, activate the session + keep-alive,
+  /// and begin the start stages (§3.2).
   func start(_ arguments: [String: Any]) throws {
     stopEverything(emitState: false)
     guard let planMap = arguments["plan"] as? [String: Any] else {
-      fail("운동 정보를 불러오지 못했어요. 다시 시작해주세요."); return
+      os_log("plan rejected: missing plan", log: engineLog, type: .error)
+      fail(planErrorMessage); return
     }
-    guard let plan = decodePlan(planMap) else {
-      fail("운동 정보를 불러오지 못했어요. 다시 시작해주세요."); return
+    let decoded: DecodedPlan
+    switch SessionTimeline.validatePlan(planMap) {
+    case .success(let value):
+      decoded = value
+    case .failure(let rejection):
+      let key: String
+      switch rejection {
+      case .missing(let k): key = "missing \(k)"
+      case .invalid(let k): key = "invalid \(k)"
+      }
+      os_log("plan rejected: %{public}@", log: engineLog, type: .error, key)
+      fail(planErrorMessage); return
     }
-    // ko-KR voice guard replaces the old en-US guard (NFR-10). Runs BEFORE activate() so a failed
-    // start never leaves the session active.
+    // ko-KR voice guard runs BEFORE activate() so a failed start never leaves the session active.
     guard voice.hasKoreanVoice else {
+      os_log("no ko-KR voice", log: engineLog, type: .error)
       fail("기기 설정에서 한국어 음성 데이터를 확인해주세요."); return
     }
 
-    phases = plan.phases
-    breathingCueEnabled = plan.breathingCueEnabled
-    countdownSeconds = plan.isPreview ? 0 : plan.countdownSeconds
-    reminderEnabled = plan.reminderEnabled
-    reminderVoiceText = plan.isPreview ? nil : plan.reminderVoiceText
-    isPreview = plan.isPreview
+    plan = decoded
+    isPreview = decoded.isPreview
     repCount = 0
     currentPhaseIndex = 0
     message = nil
@@ -509,68 +535,191 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     do {
       try activate()
     } catch {
+      os_log("audio session activation failed", log: engineLog, type: .error)
       fail("오디오를 준비하지 못했어요. 다시 시작해주세요."); return
     }
-    // Keep-alive must be playing before the clock is armed (§2.2).
+    // Keep-alive must be playing before stage 0 (§5.4).
     do {
       try clock.startKeepAlive(session: session)
     } catch {
+      os_log("keep-alive start failed", log: engineLog, type: .error)
       fail("백그라운드 재생을 준비하지 못했어요."); return
     }
 
-    // Reminder Voice (once, pre-countdown) — suppressed in preview and when text is nil (§2.5).
-    if reminderEnabled, let text = reminderVoiceText, !isPreview {
+    generation += 1
+    segmentToken += 1
+    let reminderText = decoded.reminderVoiceText ?? ""
+    startStages = SessionTimeline.startSequence(
+      reminderPresent: decoded.reminderEnabled && !decoded.isPreview && !reminderText.isEmpty,
+      countdownSeconds: decoded.countdownSeconds,
+      transitionMs: decoded.transitionMs,
+      isPreview: decoded.isPreview)
+    stageIndex = 0
+    let now = DispatchTime.now().uptimeNanoseconds
+    if startStages.isEmpty {
+      enterPhase(0, at: now)
+    } else {
+      enterStage(0, at: now)
+    }
+  }
+
+  /// Re-emits the current snapshot (onListen + `requestSnapshot`, §5.4). Valid in every state.
+  func emitCurrentSnapshot() {
+    emit()
+  }
+
+  // MARK: Segment arming (§4.4 — the only armSegment form)
+
+  private func arm(startNs: UInt64, intervalNs: UInt64, beats: Int, endNs: UInt64,
+                   capOnly: Bool, lastBeatFired: Int = 0) {
+    segmentToken += 1
+    clock.armSegment(Segment(token: segmentToken, startNs: startNs, intervalNs: intervalNs,
+                             beats: beats, endNs: endNs, capOnly: capOnly),
+                     lastBeatFired: lastBeatFired)
+  }
+
+  // MARK: Start stages (§3.2, §3.3) — every entry is arm → emit → audio
+
+  private func enterStage(_ index: Int, at anchorNs: UInt64) {
+    guard let plan else { return }
+    guard index < startStages.count else { enterPhase(0, at: anchorNs); return }
+    stageIndex = index
+    currentBeat = 0
+    switch startStages[index] {
+    case .reminder:
+      let text = plan.reminderVoiceText ?? ""
       state = .reminder
+      transitionType = nil
+      countdownRemaining = 0
+      let capMs = min(15_000, max(3_000, 350 * text.count + 1_500))
+      let capNs = UInt64(capMs) * 1_000_000
+      arm(startNs: anchorNs, intervalNs: capNs, beats: 0, endNs: anchorNs + capNs, capOnly: true)
+      let gen = generation, seg = segmentToken   // captured AFTER arming (§3.3 step 3)
       emit()
-      voice.speakReminder(text)
+      voice.speakReminder(text) { [weak self] in
+        guard let self, gen == self.generation, seg == self.segmentToken,
+          self.state == .reminder else { return }
+        self.reminderDidFinish()
+      }
+    case .transition(let type, let durationMs):
+      state = .transition
+      transitionType = type
+      countdownRemaining = 0
+      let lenNs = UInt64(durationMs) * 1_000_000
+      arm(startNs: anchorNs, intervalNs: lenNs, beats: 0, endNs: anchorNs + lenNs, capOnly: false)
+      emit()                                       // no audio in a transition
+    case .countdown(let seconds):
+      state = .countdown
+      transitionType = nil
+      countdownTotal = seconds
+      countdownRemaining = seconds
+      let secondNs: UInt64 = 1_000_000_000
+      arm(startNs: anchorNs, intervalNs: secondNs, beats: seconds,
+          endNs: anchorNs + UInt64(seconds) * secondNs, capOnly: false)
+      emit()
+      voice.speakCountdownNumber(seconds)
     }
-    beginCountdown()
   }
 
-  /// Countdown "삼, 이, 일" every start regardless of reminder (suppressed only in preview).
-  private func beginCountdown() {
-    guard countdownSeconds > 0 else { enterPhase(0); return }
-    state = .countdown
-    countdownRemaining = countdownSeconds
-    emit()
-    voice.speakCountdownNumber(countdownRemaining)
-    clock.armCountdownSecond()
+  private func advanceStage(at anchorNs: UInt64) {
+    enterStage(stageIndex + 1, at: anchorNs)
   }
 
-  private func handleCountdownTick() {
-    countdownRemaining -= 1
-    if countdownRemaining <= 0 {
-      enterPhase(0)
+  /// The reminder utterance finished (guarded closure, §3.3): drop the cap, continue at now.
+  private func reminderDidFinish() {
+    segmentToken += 1
+    clock.cancel()
+    advanceStage(at: DispatchTime.now().uptimeNanoseconds)
+  }
+
+  // MARK: Clock events (§4.2.1 — main thread)
+
+  private func handle(_ event: DueEvent, seg: UInt64) {
+    guard seg == segmentToken else { return }        // stale segment / earlier generation
+    switch event {
+    case .none:
       return
+    case .heartbeat:
+      clock.assertKeepAlive(session: session) { [weak self] in
+        os_log("keep-alive restart failed", log: engineLog, type: .error)
+        self?.fail("백그라운드 재생을 준비하지 못했어요.")
+      }
+    case .beat(let k):
+      handleBeat(k)
+    case .segmentEnd(let scheduledEndNs):
+      handleSegmentEnd(scheduledEndNs: scheduledEndNs)
     }
-    emit()
-    voice.speakCountdownNumber(countdownRemaining)
-    clock.armCountdownSecond()
   }
 
-  // MARK: Per-phase execution (§2.1, FR-10)
+  private func handleBeat(_ k: Int) {
+    switch state {
+    case .countdown:
+      countdownRemaining = countdownTotal - k
+      emit()
+      voice.speakCountdownNumber(countdownRemaining)
+    case .breathingPreparation, .firstPhase, .secondPhase:
+      guard let plan, plan.phases.indices.contains(currentPhaseIndex) else { return }
+      currentBeat = k + 1
+      metronome.tick(plan.phases[currentPhaseIndex].metronomeTickSource)
+      emit()
+    default:
+      break
+    }
+  }
 
-  private func enterPhase(_ index: Int) {
-    guard index >= 0, index < phases.count else { stop(); return }
+  private func handleSegmentEnd(scheduledEndNs: UInt64) {
+    switch state {
+    case .reminder:
+      // Cap fired before the utterance finished (§3.3): silence it and continue at now.
+      os_log("reminder cap reached", log: engineLog, type: .info)
+      voice.stopSpeaking()
+      advanceStage(at: DispatchTime.now().uptimeNanoseconds)
+    case .transition, .countdown:
+      advanceStage(at: anchor(after: scheduledEndNs))
+    case .breathingPreparation, .firstPhase, .secondPhase:
+      handlePhaseElapsed(scheduledEndNs: scheduledEndNs)
+    default:
+      break
+    }
+  }
+
+  /// Drift-free anchor (§4.3): the scheduled end unless main is > 250 ms late.
+  private func anchor(after scheduledEndNs: UInt64) -> UInt64 {
+    let now = DispatchTime.now().uptimeNanoseconds
+    let a = SessionTimeline.nextAnchor(scheduledEndNs: scheduledEndNs, nowNs: now)
+    if a.reanchored {
+      let lateMs = SessionTimeline.deltaNs(now, scheduledEndNs) / 1_000_000
+      os_log("clock re-anchored, late by %{public}lld ms", log: engineLog, type: .error, lateMs)
+    }
+    return a.anchorNs
+  }
+
+  // MARK: Per-phase execution (§4.4)
+
+  private func enterPhase(_ index: Int, at startNs: UInt64) {
+    guard let plan, plan.phases.indices.contains(index) else { stop(); return }
+    let phase = plan.phases[index]
     currentPhaseIndex = index
-    let phase = phases[index]
+    currentBeat = 1
+    transitionType = nil
+    countdownRemaining = 0
     state = runningState(forPhaseAt: index)
+    let intervalNs = UInt64(plan.beatIntervalMs) * 1_000_000
+    arm(startNs: startNs, intervalNs: intervalNs, beats: phase.beatCount,
+        endNs: startNs + UInt64(phase.beatCount) * intervalNs, capOnly: false)
     emit()
-
-    // Breathing Cue: fire-and-forget at phase entry; never part of time math (§2.4).
-    if breathingCueEnabled, phase.breathingCue != .hold, phase.breathingCue != .none {
+    // Breathing Cue: one-shot at phase entry; never part of time math (§4.4 step 4).
+    if plan.breathingCueEnabled, phase.breathingCue != .hold, phase.breathingCue != .none {
       cuePlayer.fire(phase.breathingCue)
     }
-    // Metronome ticks once per second for the phase duration, driven by the clock anchor (§2.3).
-    metronome.start(tickSource: phase.metronomeTickSource, durationSeconds: phase.durationSeconds)
-    // Arm the clock — the SINGLE driver of phase advance.
-    clock.armPhase(durationSeconds: phase.durationSeconds)
+    metronome.tick(phase.metronomeTickSource)       // beat 1 at t = 0
   }
 
-  /// In-phase running state derived from the phase's POSITION only (§1.3 layer b). No exercise
-  /// knowledge: a breathingPreparation type maps to breathingPreparation, else the Nth non-prep
-  /// phase maps to first/second by order.
+  /// In-phase running state derived from the phase's POSITION only. No exercise knowledge: a
+  /// breathingPreparation type maps to breathingPreparation, else the Nth non-prep phase maps to
+  /// first/second by order.
   private func runningState(forPhaseAt index: Int) -> SessionState {
+    guard let phases = plan?.phases, phases.indices.contains(index) else { return .firstPhase }
     if phases[index].type == .breathingPreparation { return .breathingPreparation }
     var nonPrepOrdinal = 0
     for i in 0...index where phases[i].type != .breathingPreparation {
@@ -579,91 +728,114 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     return nonPrepOrdinal <= 1 ? .firstPhase : .secondPhase
   }
 
-  /// Clock elapse handler — the ONLY place a phase advances (AC-NFR-1.1).
-  private func handlePhaseElapsed() {
-    metronome.stop()
-    let finished = phases[currentPhaseIndex]
+  /// The ONLY place a phase advances or a rep is counted (§4.5, AC-NFR-1.1).
+  private func handlePhaseElapsed(scheduledEndNs: UInt64) {
+    guard let plan, plan.phases.indices.contains(currentPhaseIndex) else { stop(); return }
+    let next = anchor(after: scheduledEndNs)
+    let finished = plan.phases[currentPhaseIndex]
 
     if isPreview {
       // Preview runs phases[0..n-1] exactly once; ignore completesRep; auto-stop on the last.
-      let next = currentPhaseIndex + 1
-      if next >= phases.count {
+      let nextIndex = currentPhaseIndex + 1
+      if nextIndex >= plan.phases.count {
         stop()
       } else {
-        enterPhase(next)
+        enterPhase(nextIndex, at: next)
       }
       return
     }
 
-    // 5a: rep completion (increment once, emit exactly one repCompleted, then speak the ordinal).
     if finished.completesRep {
       repCount += 1
       state = .repCompleted
-      emit(currentPhaseLabelOverride: finished.displayLabel, durationOverride: 0, remainingOverride: 0)
+      emit()                                         // one snapshot, timing fields 0 (§1.7)
       voice.speakRepCount(repCount)
     }
-    // 5b: immediately advance to the next phase (or loop to phase 0) and emit its entry snapshot.
-    let next = (currentPhaseIndex + 1) % phases.count
-    enterPhase(next)
+    enterPhase((currentPhaseIndex + 1) % plan.phases.count, at: next)
   }
 
-  /// Per-second clock tick while a phase counts down. Re-emits fresh `remaining` and re-asserts
-  /// the keep-alive watchdog (§2.2).
-  private func handleClockTick() {
-    clock.assertKeepAlive(session: session) { [weak self] in
-      self?.fail("백그라운드 재생을 준비하지 못했어요.")
-    }
-    if state == .countdown {
-      handleCountdownTick()
-    } else {
-      emit()
-    }
-  }
-
-  // MARK: pause / resume / stop (§1.4, CR-5.3 freeze-and-continue)
+  // MARK: pause / resume / stop (§5.2, §5.3)
 
   func pause() {
     switch state {
-    case .countdown, .breathingPreparation, .firstPhase, .secondPhase, .repCompleted:
+    case .reminder, .transition, .countdown, .breathingPreparation, .firstPhase, .secondPhase,
+         .repCompleted:
       break
     default:
-      return // no-op (reminder / idle / paused / stopped / completed / error / unsupported)
+      return // no-op (idle / paused / stopped / completed / error / unsupported)
     }
-    clock.freeze()
-    clock.stopKeepAlive()
-    metronome.stop()
-    cuePlayer.stopAll()
-    voice.stopSpeaking()
-    if active { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
-    active = false
+    pausedFrom = state
+    frozen = clock.freeze()
+    segmentToken += 1                                // freeze() cancelled the clock
+    let beatIndex = frozen?.beatIndex ?? 0
+    switch state {
+    case .countdown:
+      countdownRemaining = max(1, countdownTotal - beatIndex)
+    case .breathingPreparation, .firstPhase, .secondPhase:
+      currentBeat = beatIndex + 1
+    default:
+      break
+    }
+    teardownAudio()
+    generation += 1
+    segmentToken += 1
     state = .paused
     emit()
   }
 
   func resume() throws {
-    guard state == .paused else { return } // only legal resume (CR-5.3 guard table)
+    guard state == .paused, let from = pausedFrom, let plan else { return }
     do {
       try activate()
-      try clock.startKeepAlive(session: session) // restart keep-alive BEFORE re-arming (finding #6)
+      try clock.startKeepAlive(session: session) // keep-alive BEFORE re-arming
     } catch {
+      os_log("resume activation failed", log: engineLog, type: .error)
       fail("오디오를 재개하지 못했어요."); return
     }
-    // Restore the exact frozen remainder — no 3s re-countdown, no re-fired Cue (CR-5.3).
-    if clock.wasCountdown {
-      // Countdown resumes the exact frozen second the engine still holds (e.g. "2" -> "2","1").
+    generation += 1
+    segmentToken += 1
+    let beatIndex = frozen?.beatIndex ?? 0
+    pausedFrom = nil
+    frozen = nil
+    let now = DispatchTime.now().uptimeNanoseconds
+
+    switch from {
+    case .reminder, .transition:
+      // Reminder re-speaks with a new cap; transition restarts a full gap at now.
+      enterStage(stageIndex, at: now)
+    case .countdown:
+      let k = min(beatIndex, max(0, countdownTotal - 1))
+      let secondNs: UInt64 = 1_000_000_000
+      let startNs = rewound(now, UInt64(k) * secondNs)
       state = .countdown
+      countdownRemaining = countdownTotal - k
+      arm(startNs: startNs, intervalNs: secondNs, beats: countdownTotal,
+          endNs: startNs + UInt64(countdownTotal) * secondNs, capOnly: false, lastBeatFired: k)
       emit()
       voice.speakCountdownNumber(countdownRemaining)
-      clock.resumeCountdownSecond()
-    } else {
-      guard let frozen = clock.frozenRemaining, frozen > 0 else { stop(); return }
+    case .breathingPreparation, .firstPhase, .secondPhase:
+      guard plan.phases.indices.contains(currentPhaseIndex) else { stop(); return }
+      let phase = plan.phases[currentPhaseIndex]
+      let k = min(beatIndex, max(0, phase.beatCount - 1))
+      let intervalNs = UInt64(plan.beatIntervalMs) * 1_000_000
+      let startNs = rewound(now, UInt64(k) * intervalNs)
       state = runningState(forPhaseAt: currentPhaseIndex)
+      currentBeat = k + 1
+      arm(startNs: startNs, intervalNs: intervalNs, beats: phase.beatCount,
+          endNs: startNs + UInt64(phase.beatCount) * intervalNs, capOnly: false, lastBeatFired: k)
       emit()
-      // Metronome fires a tick immediately then once/second (finding #7); Cue is NOT re-fired.
-      metronome.start(tickSource: phases[currentPhaseIndex].metronomeTickSource,
-        durationSeconds: frozen)
-      clock.resumePhase()
+      metronome.tick(phase.metronomeTickSource)     // that beat's tick; no cue re-fire
+    case .repCompleted:
+      // repCompleted is instantaneous: resume as the entry of the next phase.
+      enterPhase((currentPhaseIndex + 1) % plan.phases.count, at: now)
+    default:
+      stop()
     }
+  }
+
+  /// A duration subtracted from a clock time, saturating at 0 (§5.3).
+  private func rewound(_ nowNs: UInt64, _ offsetNs: UInt64) -> UInt64 {
+    nowNs - min(nowNs, offsetNs)
   }
 
   func stop() {
@@ -671,34 +843,45 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   }
 
   func fail(_ text: String) {
-    clock.cancel()
-    clock.stopKeepAlive()
-    metronome.stop()
-    cuePlayer.stopAll()
-    voice.stopSpeaking()
-    if active { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
-    active = false
+    stopEverything(emitState: false)
     state = .error
     message = text
     emit()
   }
 
-  /// Immediate, total teardown valid from ANY state (CR-5.2). `emitState` false during start's
+  /// Immediate, total teardown valid from ANY state (§5.2). `emitState` false during start's
   /// pre-clean so we don't flash a stopped snapshot before the new session begins.
   private func stopEverything(emitState: Bool) {
-    clock.cancel()
-    clock.stopKeepAlive()
-    metronome.stop()
-    cuePlayer.stopAll()
-    voice.stopSpeaking()
-    if active { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
-    active = false
+    generation += 1
+    segmentToken += 1
+    clock.cancel()                 // reminder cap, transition, countdown, phase clock
+    teardownAudio()
+    plan = nil
+    startStages = []
+    stageIndex = 0
+    transitionType = nil
+    countdownTotal = 0
+    countdownRemaining = 0
+    currentBeat = 0
+    pausedFrom = nil
+    frozen = nil
     if emitState {
       state = .stopped
       isPreview = false
       message = nil
+      lastNowPlayingState = nil
       emit()
     }
+  }
+
+  /// Metronome, cue, voice (reminder/countdown/rep), keep-alive off; session deactivated.
+  private func teardownAudio() {
+    metronome.stopAll()
+    cuePlayer.stopAll()
+    voice.stopSpeaking()
+    clock.stopKeepAlive()
+    if active { try? session.setActive(false, options: [.notifyOthersOnDeactivation]) }
+    active = false
   }
 
   // MARK: Session activation
@@ -711,64 +894,72 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     active = true
   }
 
-  // MARK: Plan decode + validation (§2.8)
+  // MARK: Emit (the only producer of SessionSnapshot, §1.7)
 
-  private func decodePlan(_ map: [String: Any]) -> SessionPlan? {
-    guard let rawPhases = map["phases"] as? [[String: Any]], !rawPhases.isEmpty else { return nil }
-    var decoded: [PlanPhase] = []
-    for raw in rawPhases {
-      // type default active; unknown -> active (forward-compat).
-      let type = PhaseType(rawValue: raw["type"] as? String ?? "active") ?? .active
-      // duration clamp to defensive OUTER bound 1..60 (Dart owns the real bounds; this never fires).
-      let duration = min(60, max(1, (raw["durationSeconds"] as? NSNumber)?.intValue ?? 1))
-      let cue = BreathingCue(rawValue: raw["breathingCue"] as? String ?? "none") ?? .none
-      let tickSource = raw["metronomeTickSource"] as? String ?? ""
-      let label = raw["displayLabel"] as? String ?? ""
-      let completesRep = raw["completesRep"] as? Bool ?? false
-      decoded.append(PlanPhase(type: type, durationSeconds: duration, breathingCue: cue,
-        metronomeTickSource: tickSource, displayLabel: label, completesRep: completesRep))
-    }
-    let countdown = min(30, max(0, (map["countdownSeconds"] as? NSNumber)?.intValue ?? 0))
-    return SessionPlan(
-      phases: decoded,
-      reminderEnabled: map["reminderEnabled"] as? Bool ?? false,
-      reminderVoiceText: map["reminderVoiceText"] as? String,
-      breathingCueEnabled: map["breathingCueEnabled"] as? Bool ?? false,
-      countdownSeconds: countdown,
-      isPreview: map["isPreview"] as? Bool ?? false)
+  private static func isPhaseState(_ s: SessionState?) -> Bool {
+    s == .breathingPreparation || s == .firstPhase || s == .secondPhase
   }
 
-  // MARK: Emit (the only producer of SessionSnapshot)
-
-  private func emit(currentPhaseLabelOverride: String? = nil,
-    durationOverride: Int? = nil, remainingOverride: Int? = nil) {
+  private func emit() {
     var values: [String: Any] = [
       "state": state.rawValue,
       "repCount": repCount,
       "isPreview": isPreview,
     ]
+    // The state whose position fields are reported (paused reports where it was paused).
+    let position = state == .paused ? pausedFrom : state
+    let inPhase = WorkoutEngine.isPhaseState(state)
+    let pausedInPhase = state == .paused && WorkoutEngine.isPhaseState(pausedFrom)
 
-    // Phase-related fields depend on the current state.
-    switch state {
-    case .countdown:
-      values["remainingSecondsInPhase"] = countdownRemaining
-      values["phaseDurationSeconds"] = countdownSeconds
-      values["currentPhaseType"] = NSNull()
-      values["currentPhaseLabel"] = ""
-    case .breathingPreparation, .firstPhase, .secondPhase, .paused, .repCompleted:
-      if phases.indices.contains(currentPhaseIndex) {
-        let phase = phases[currentPhaseIndex]
-        values["currentPhaseType"] = phase.type.rawValue
-        values["currentPhaseLabel"] = currentPhaseLabelOverride ?? phase.displayLabel
-        values["phaseDurationSeconds"] = durationOverride ?? phase.durationSeconds
-        values["remainingSecondsInPhase"] = remainingOverride ?? clock.remaining
+    var beat = 0, beatTotal = 0
+    var durationMs: Int64 = 0, remainingMs: Int64 = 0, startedAtMs: Int64 = 0, endsAtMs: Int64 = 0
+
+    if let plan {
+      values["beatIntervalMs"] = plan.beatIntervalMs
+      if position == .transition, let transitionType {
+        values["transitionType"] = transitionType.rawValue
       }
-    default:
-      break
+      if position == .countdown {
+        values["countdownRemaining"] = countdownRemaining
+      }
+      let phaseContext = inPhase || pausedInPhase || position == .repCompleted
+      if phaseContext, plan.phases.indices.contains(currentPhaseIndex) {
+        let phase = plan.phases[currentPhaseIndex]
+        values["currentPhaseId"] = phase.id
+        values["currentPhaseLabel"] = phase.displayName
+        values["currentPhaseType"] = phase.type.rawValue
+        if inPhase || pausedInPhase {
+          beat = currentBeat
+          beatTotal = phase.beatCount
+          durationMs = Int64(SessionTimeline.phaseDurationMs(beatIntervalMs: plan.beatIntervalMs,
+                                                             beatCount: phase.beatCount))
+        }
+      }
+      // Phase-timing rule: only phase states read the live clock; paused-in-phase uses the
+      // frozen remainder with epoch fields 0; every other state reports 0.
+      if inPhase, let pos = clock.position(nowNs: DispatchTime.now().uptimeNanoseconds) {
+        let epochNowMs = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+        let seg = pos.segment
+        startedAtMs = epochNowMs + SessionTimeline.deltaNs(seg.startNs, pos.nowNs) / 1_000_000
+        endsAtMs = epochNowMs + SessionTimeline.deltaNs(seg.endNs, pos.nowNs) / 1_000_000
+        remainingMs = max(0, SessionTimeline.deltaNs(seg.endNs, pos.nowNs) / 1_000_000)
+      } else if pausedInPhase {
+        remainingMs = frozen?.remainingMs ?? 0
+      }
+      if !inPhase && !pausedInPhase { durationMs = 0 }
     }
+    values["currentBeat"] = beat
+    values["beatTotal"] = beatTotal
+    values["phaseDurationMs"] = NSNumber(value: durationMs)
+    values["phaseRemainingMs"] = NSNumber(value: remainingMs)
+    values["phaseStartedAtMs"] = NSNumber(value: startedAtMs)
+    values["phaseEndsAtMs"] = NSNumber(value: endsAtMs)
     if let message { values["message"] = message }
     sink?(values)
-    updateNowPlaying()
+    if state != lastNowPlayingState {
+      lastNowPlayingState = state
+      updateNowPlaying()
+    }
   }
 
   private func updateNowPlaying() {
@@ -785,120 +976,113 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   }
 }
 
-// MARK: - PhaseClock (§2.2) — time axis that survives backgrounding
+// MARK: - PhaseClock (§4.1, §4.2, §4.2.1) — segment clock that survives backgrounding
 
-/// A wall-clock-anchored DispatchSourceTimer on a dedicated serial queue, PLUS a continuously
-/// playing near-silent keep-alive stream that holds the process alive in the background under
-/// UIBackgroundModes:[audio]. The clock is the single driver of phase advance; audio FOLLOWS it.
+/// Snapshot of the armed segment taken by freeze() (§5.3 formulas), before the timer is cancelled.
+private struct FrozenPosition {
+  let segment: Segment
+  let elapsedNs: UInt64     // clamped to [0, len − 1] (§5.3)
+  let beatIndex: Int        // 0-based; 0 for beat-less segments
+  let remainingMs: Int64    // ≥ 0
+}
+
+/// Live read for emit(): the armed segment plus the uptime at which it was read.
+private struct SegmentPosition { let segment: Segment; let nowNs: UInt64 }
+
+/// One-shot DispatchSourceTimer on a dedicated serial queue that walks a `Segment` (beats, end,
+/// ≥1 Hz heartbeat) via the pure `SessionTimeline.due`, PLUS a near-silent keep-alive stream that
+/// holds the process alive in the background under UIBackgroundModes:[audio].
+/// Thread ownership (§4.2.1): segment/cursor/timer/currentToken are confined to `queue`; the public
+/// API is main-only and runs inside `queue.sync`. The fire handler never reads engine state.
 private final class PhaseClock {
   private let queue = DispatchQueue(label: "rep_breath.phaseclock")
+  private let onEvent: (DueEvent, UInt64) -> Void   // delivered on main with the segment token
+
+  // Queue-confined.
+  private var segment: Segment?
+  private var cursor = ClockCursor(lastBeatFired: 0, lastHeartbeatNs: 0)
   private var timer: DispatchSourceTimer?
-  private let onTick: () -> Void      // per-second tick (on main)
-  private let onElapse: () -> Void    // phase/countdown fully elapsed (on main)
+  private var currentToken: UInt64 = 0               // 0 ⇔ not armed
 
-  // Wall-clock anchor: a phase/second of length `phaseDuration` started at `anchor`.
-  private var anchor = Date()
-  private var phaseDuration = 0        // seconds remaining to run from the anchor
-  private var secondsElapsed = 0
-
-  // Frozen state for pause/resume.
-  private(set) var frozenRemaining: Int?
-  private(set) var wasCountdown = false
-  private var isCountdownSecond = false
-
-  // Keep-alive.
+  // Keep-alive (main-only).
   private var keepAlive: AVAudioPlayer?
 
-  init(onTick: @escaping () -> Void, onElapse: @escaping () -> Void) {
-    self.onTick = onTick
-    self.onElapse = onElapse
+  init(onEvent: @escaping (DueEvent, UInt64) -> Void) {
+    self.onEvent = onEvent
   }
 
-  /// Seconds remaining in the current phase (integer, anchor-corrected).
-  var remaining: Int {
-    max(0, phaseDuration - secondsElapsed)
-  }
+  // MARK: Public API (main only)
 
-  // MARK: Arming
-
-  /// Arm a full phase for `durationSeconds`; fires a per-second tick, elapses at the end.
-  func armPhase(durationSeconds: Int) {
-    wasCountdown = false
-    isCountdownSecond = false
-    arm(duration: durationSeconds)
-  }
-
-  /// Countdown ticks one second at a time; the engine re-arms per second.
-  func armCountdownSecond() {
-    wasCountdown = true
-    isCountdownSecond = true
-    arm(duration: 1)
-  }
-
-  private func arm(duration: Int) {
-    cancelTimer()
-    phaseDuration = duration
-    secondsElapsed = 0
-    anchor = Date()
-    scheduleTimer()
-  }
-
-  private func scheduleTimer() {
-    let t = DispatchSource.makeTimerSource(queue: queue)
-    // Fire every second; the handler corrects to the wall-clock anchor so coalesced/delayed fires
-    // do not drift.
-    t.schedule(deadline: .now() + 1.0, repeating: 1.0, leeway: .milliseconds(50))
-    t.setEventHandler { [weak self] in self?.fire() }
-    timer = t
-    t.resume()
-  }
-
-  private func fire() {
-    // Correct to real elapsed time against the stored wall-clock anchor (§2.2).
-    let elapsed = Int(Date().timeIntervalSince(anchor).rounded(.down))
-    secondsElapsed = max(secondsElapsed + 1, min(elapsed, phaseDuration))
-    let done = secondsElapsed >= phaseDuration
-    DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
-      if self.isCountdownSecond {
-        // Countdown: the engine's per-second tick handles decrement + re-arm; stop this timer.
-        self.cancelTimer()
-        self.onTick()
-      } else {
-        self.onTick()
-        if done {
-          self.cancelTimer()
-          self.onElapse()
-        }
-      }
+  func armSegment(_ segment: Segment, lastBeatFired: Int = 0) {
+    queue.sync {
+      cancelTimerLocked()
+      self.segment = segment
+      currentToken = segment.token
+      cursor = ClockCursor(lastBeatFired: lastBeatFired,
+                           lastHeartbeatNs: DispatchTime.now().uptimeNanoseconds)
+      let first = SessionTimeline.nextDeadline(segment: segment, cursor: cursor)
+      let t = DispatchSource.makeTimerSource(queue: queue)
+      t.setEventHandler { [weak self] in self?.fire() }
+      t.schedule(deadline: DispatchTime(uptimeNanoseconds: first), repeating: .never,
+                 leeway: .milliseconds(2))
+      t.resume()                                    // exactly once; never suspended
+      timer = t
     }
   }
 
-  // MARK: Freeze / resume
-
-  func freeze() {
-    frozenRemaining = remaining
-    cancelTimer()
-  }
-
-  func resumePhase() {
-    guard let frozen = frozenRemaining else { return }
-    frozenRemaining = nil
-    armPhase(durationSeconds: frozen)
-  }
-
-  func resumeCountdownSecond() {
-    frozenRemaining = nil
-    armCountdownSecond()
-  }
-
   func cancel() {
-    cancelTimer()
-    frozenRemaining = nil
-    wasCountdown = false
+    queue.sync { cancelLocked() }
   }
 
-  private func cancelTimer() {
+  /// Position of the armed segment (§5.3 signed formulas), then cancel. nil iff not armed.
+  func freeze() -> FrozenPosition? {
+    queue.sync {
+      defer { cancelLocked() }
+      guard currentToken != 0, let seg = segment else { return nil }
+      let nowNs = DispatchTime.now().uptimeNanoseconds
+      let lenNs = Int64(clamping: seg.endNs - seg.startNs)       // ≥ 0 by construction
+      let elapsedNs = UInt64(max(0, min(SessionTimeline.deltaNs(nowNs, seg.startNs), lenNs - 1)))
+      let beatIndex = seg.beats > 0
+        ? SessionTimeline.beatIndex(elapsedNs: elapsedNs, intervalNs: seg.intervalNs, beats: seg.beats)
+        : 0
+      let remainingMs = max(0, SessionTimeline.deltaNs(seg.endNs, nowNs) / 1_000_000)
+      return FrozenPosition(segment: seg, elapsedNs: elapsedNs, beatIndex: beatIndex,
+                            remainingMs: remainingMs)
+    }
+  }
+
+  /// Live read for emit(). nil iff not armed.
+  func position(nowNs: UInt64) -> SegmentPosition? {
+    queue.sync {
+      guard currentToken != 0, let seg = segment else { return nil }
+      return SegmentPosition(segment: seg, nowNs: nowNs)
+    }
+  }
+
+  // MARK: Queue-local
+
+  private func fire() {
+    guard let segment else { return }
+    let r = SessionTimeline.due(nowNs: DispatchTime.now().uptimeNanoseconds,
+                                segment: segment, currentToken: currentToken, cursor: cursor)
+    cursor = r.cursor                                         // 1. bookkeeping first
+    if r.event != .none {                                     // 2. post with queue-owned token
+      let event = r.event, seg = currentToken, deliver = onEvent
+      DispatchQueue.main.async { deliver(event, seg) }
+    }
+    if let d = r.nextDeadlineNs {                             // 3. reschedule the one-shot
+      timer?.schedule(deadline: DispatchTime(uptimeNanoseconds: d), repeating: .never,
+                      leeway: .milliseconds(2))
+    }
+  }
+
+  private func cancelLocked() {
+    cancelTimerLocked()
+    currentToken = 0
+    segment = nil
+  }
+
+  private func cancelTimerLocked() {
     timer?.cancel()
     timer = nil
   }
@@ -978,56 +1162,34 @@ private final class PhaseClock {
   }
 }
 
-// MARK: - MetronomePlayer (§2.3)
+// MARK: - MetronomePlayer (§4.4)
 
-/// Ticks once per second against the phase. A tick fires immediately at phase entry (coincident
-/// with the Cue, t=0), then once per second — exactly N ticks for an uninterrupted N-second phase.
-/// Driven by its own timer seeded at phase entry; NEVER advances state. Missing tick asset is a
-/// non-fatal silent skip (§2.7).
+/// No timer of its own: the engine calls `tick` only on phase entry and phase beat events, so the
+/// metronome can never advance a phase or tick in reminder/transition/countdown. One cached
+/// AVAudioPlayer per tick source; a missing asset is a non-fatal silent skip.
 private final class MetronomePlayer {
-  private var player: AVAudioPlayer?
-  private var timer: DispatchSourceTimer?
-  private var ticksRemaining = 0
-  private var currentSource = ""
+  private var players: [String: AVAudioPlayer] = [:]
 
-  func start(tickSource: String, durationSeconds: Int) {
-    stop()
-    guard durationSeconds > 0 else { return }
-    currentSource = tickSource
-    ticksRemaining = durationSeconds
-    tickOnce() // t=0
-    ticksRemaining -= 1
-    guard ticksRemaining > 0 else { return }
-    let t = DispatchSource.makeTimerSource(queue: .main)
-    t.schedule(deadline: .now() + 1.0, repeating: 1.0, leeway: .milliseconds(50))
-    t.setEventHandler { [weak self] in
-      guard let self else { return }
-      guard self.ticksRemaining > 0 else { self.stop(); return }
-      self.tickOnce()
-      self.ticksRemaining -= 1
-    }
-    timer = t
-    t.resume()
+  func tick(_ source: String) {
+    guard let player = player(for: source) else { return } // silent skip (non-fatal)
+    player.currentTime = 0
+    player.play()
   }
 
-  func stop() {
-    timer?.cancel()
-    timer = nil
-    player?.stop()
-    player = nil
-    ticksRemaining = 0
+  func stopAll() {
+    for player in players.values {
+      player.stop()
+      player.currentTime = 0
+    }
   }
 
-  private func tickOnce() {
-    guard let url = AssetLoader.url(for: currentSource) else { return } // silent skip (non-fatal)
-    do {
-      let p = try AVAudioPlayer(contentsOf: url)
-      p.prepareToPlay()
-      p.play()
-      player = p
-    } catch {
-      // Non-fatal: a missing/undecodable tick must not stall timing (§2.7).
-    }
+  private func player(for source: String) -> AVAudioPlayer? {
+    if let cached = players[source] { return cached }
+    guard let url = AssetLoader.url(for: source),
+      let player = try? AVAudioPlayer(contentsOf: url) else { return nil }
+    player.prepareToPlay()
+    players[source] = player
+    return player
   }
 }
 
@@ -1072,22 +1234,32 @@ private final class BreathingCuePlayer {
   }
 }
 
-// MARK: - VoiceGuide (§2.5, NFR-10)
+// MARK: - VoiceGuide (§3.3, NFR-10)
 
-/// Korean-only AVSpeechSynthesizer. NEVER drives state — its completion callback is unused for
-/// phase advance (AC-NFR-1.1). Three roles: Reminder, Countdown, Rep Count. English utterances are
-/// fully removed (NFR-10.1).
-private final class VoiceGuide {
+/// Korean-only AVSpeechSynthesizer. Three roles: Reminder, Countdown, Rep Count. Its delegate is
+/// used for exactly one thing: the reminder utterance's didFinish may end the reminder stage
+/// (bounded by the engine's cap). Countdown/rep utterances never drive state; didCancel is ignored.
+private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate {
   private let speech = AVSpeechSynthesizer()
+  // Main-confined (compared and cleared only inside the main-queue hop).
+  private var reminderUtterance: AVSpeechUtterance?
+  private var onReminderFinish: (() -> Void)?
+
+  override init() {
+    super.init()
+    speech.delegate = self
+  }
 
   var hasKoreanVoice: Bool { AVSpeechSynthesisVoice(language: "ko-KR") != nil }
 
-  /// Reminder Voice — spoken once before the countdown.
-  func speakReminder(_ text: String) {
-    speak(text, rate: 0.5)
+  /// Reminder Voice — spoken once before the countdown; `onFinish` runs on main after it finishes.
+  func speakReminder(_ text: String, onFinish: @escaping () -> Void) {
+    let utterance = speak(text, rate: 0.5)
+    reminderUtterance = utterance
+    onReminderFinish = utterance == nil ? nil : onFinish
   }
 
-  /// Countdown Voice — Sino-Korean digit per second ("삼", "이", "일").
+  /// Countdown Voice — Sino-Korean number per second ("오", "사", "삼", "이", "일").
   func speakCountdownNumber(_ n: Int) {
     speak(VoiceGuide.sinoKorean(n), rate: 0.5)
   }
@@ -1098,17 +1270,33 @@ private final class VoiceGuide {
   }
 
   func stopSpeaking() {
+    reminderUtterance = nil
+    onReminderFinish = nil
     speech.stopSpeaking(at: .immediate)
   }
 
-  private func speak(_ text: String, rate: Float) {
-    guard !text.isEmpty else { return }
+  @discardableResult
+  private func speak(_ text: String, rate: Float) -> AVSpeechUtterance? {
+    guard !text.isEmpty else { return nil }
     speech.stopSpeaking(at: .immediate)
     let utterance = AVSpeechUtterance(string: text)
     utterance.voice = AVSpeechSynthesisVoice(language: "ko-KR")
     utterance.rate = rate
     utterance.volume = 1
     speech.speak(utterance)
+    return utterance
+  }
+
+  // MARK: AVSpeechSynthesizerDelegate (delegate thread not guaranteed → hop to main)
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let current = self.reminderUtterance, current === utterance else { return }
+      let finish = self.onReminderFinish
+      self.reminderUtterance = nil
+      self.onReminderFinish = nil
+      finish?()
+    }
   }
 
   // 순우리말 ordinals 1..20 (§2.5 table).

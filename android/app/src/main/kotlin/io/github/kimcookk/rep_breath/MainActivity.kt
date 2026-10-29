@@ -33,6 +33,7 @@ class MainActivity : FlutterActivity() {
                 "pause" -> { RepAudio.pause(); result.success(null) }
                 "resume" -> { RepAudio.resume(); result.success(null) }
                 "stop" -> { RepAudio.stop(); result.success(null) }
+                "requestSnapshot" -> { RepAudio.emit(); result.success(null) }
                 else -> result.notImplemented()
             }
         }

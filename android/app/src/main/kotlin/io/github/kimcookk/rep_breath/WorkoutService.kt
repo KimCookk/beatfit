@@ -2,6 +2,9 @@ package io.github.kimcookk.rep_breath
 
 import android.content.Context
 import io.flutter.plugin.common.EventChannel
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * Android is kept compiling only (NFR-11, design Part 6, approach (a) "thin stub").
@@ -23,26 +26,68 @@ object RepAudio {
         context = appContext.applicationContext
     }
 
-    /** Returns the new five-field settings shape; missing keys fall back to defaults. */
+    /** Returns the beat-rhythm settings shape (design §9); missing keys fall back to defaults. */
     fun loadSettings(): Map<String, Any> {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         return mapOf(
             "exerciseId" to (prefs.getString("exerciseId", "chestPress") ?: "chestPress"),
-            "firstPhaseDuration" to prefs.getInt("firstPhaseDuration", 2),
-            "secondPhaseDuration" to prefs.getInt("secondPhaseDuration", 3),
+            "beatIntervalSeconds" to prefs.getInt("beatIntervalTenths", 10) / 10.0,
+            "phaseBeatCounts" to decodeBeatCounts(prefs.getString("phaseBeatCounts", null)),
+            "countdownSeconds" to prefs.getInt("countdownSeconds", 5),
             "reminderEnabled" to prefs.getBoolean("reminderEnabled", false),
             "breathingCueEnabled" to prefs.getBoolean("breathingCueEnabled", true))
     }
 
-    /** Persists the new five-field settings shape; old keys are never written. */
+    /** Persists the beat-rhythm settings with the iOS clamps; the old duration keys are removed (§7). */
     fun saveSettings(values: Map<*, *>) {
+        val interval = (values["beatIntervalSeconds"] as? Number)?.toDouble()
+            ?.takeIf { it.isFinite() } ?: 1.0
+        val tenths = Math.round(interval.coerceIn(-100.0, 100.0) * 10).toInt().coerceIn(5, 20)
+        val countdown = (values["countdownSeconds"] as? Number)?.toDouble()
+            ?.takeIf { it.isFinite() }?.let { Math.round(it).toInt().coerceIn(0, 15) } ?: 5
         val edit = context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
         edit.putString("exerciseId", values["exerciseId"] as? String ?: "chestPress")
-        edit.putInt("firstPhaseDuration", (values["firstPhaseDuration"] as? Number)?.toInt() ?: 2)
-        edit.putInt("secondPhaseDuration", (values["secondPhaseDuration"] as? Number)?.toInt() ?: 3)
+        edit.putInt("beatIntervalTenths", tenths)
+        edit.putString("phaseBeatCounts", encodeBeatCounts(values["phaseBeatCounts"]))
+        edit.putInt("countdownSeconds", countdown)
         edit.putBoolean("reminderEnabled", values["reminderEnabled"] as? Boolean ?: false)
         edit.putBoolean("breathingCueEnabled", values["breathingCueEnabled"] as? Boolean ?: true)
+        edit.remove("firstPhaseDuration")
+        edit.remove("secondPhaseDuration")
         check(edit.commit()) { "Could not save settings" }
+    }
+
+    /** Sanitized {id: [first, second]} (keys 1..64 chars, ≤ 32 entries, beats 1..5) as JSON. */
+    private fun encodeBeatCounts(raw: Any?): String {
+        val json = JSONObject()
+        val map = raw as? Map<*, *> ?: return json.toString()
+        for (key in map.keys.filterIsInstance<String>().sorted()) {
+            if (json.length() >= 32) break
+            if (key.isEmpty() || key.length > 64) continue
+            val pair = map[key] as? List<*> ?: continue
+            if (pair.size != 2) continue
+            val beats = pair.mapNotNull { (it as? Number)?.toDouble()?.takeIf { d -> d.isFinite() } }
+                .map { Math.round(it.coerceIn(1.0, 5.0)).toInt() }
+            if (beats.size == 2) json.put(key, JSONArray(beats))
+        }
+        return json.toString()
+    }
+
+    /** Parse failure → empty map (never throws). */
+    private fun decodeBeatCounts(stored: String?): Map<String, List<Int>> {
+        if (stored == null) return emptyMap()
+        return try {
+            val json = JSONObject(stored)
+            val result = mutableMapOf<String, List<Int>>()
+            for (key in json.keys()) {
+                val array = json.optJSONArray(key) ?: continue
+                if (array.length() != 2) continue
+                result[key] = listOf(array.getInt(0), array.getInt(1))
+            }
+            result
+        } catch (e: JSONException) {
+            emptyMap()
+        }
     }
 
     /**
@@ -75,8 +120,6 @@ object RepAudio {
                 "state" to state,
                 "repCount" to 0,
                 "currentPhaseLabel" to "",
-                "remainingSecondsInPhase" to 0,
-                "phaseDurationSeconds" to 0,
                 "isPreview" to false,
                 "message" to message))
     }
