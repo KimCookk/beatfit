@@ -31,6 +31,9 @@ class FakeWorkout implements WorkoutPlatform {
   @override
   Future<void> stop() async =>
       snapshot.value = const SessionSnapshot(state: SessionState.stopped);
+  int requestSnapshotCalls = 0;
+  @override
+  Future<void> requestSnapshot() async => requestSnapshotCalls++;
 }
 
 /// A short, phone-sized viewport (iPhone 17 Pro class) where the settings

@@ -109,27 +109,55 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                       const SizedBox(height: 24),
                       const Divider(),
                       _TimeSetting(
-                        label: exercise.firstPhaseLabel,
-                        hint: '힘을 주는 구간',
-                        value: widget.config.firstPhaseDuration,
-                        min: ExerciseSessionConfiguration.firstPhaseMin,
-                        max: ExerciseSessionConfiguration.firstPhaseMax,
+                        label: '리듬 간격',
+                        hint: '1박의 길이',
+                        tooltip: '리듬 간격',
+                        value: widget.config.beatIntervalTenths,
+                        min: ExerciseSessionConfiguration.beatIntervalMinTenths,
+                        max: ExerciseSessionConfiguration.beatIntervalMaxTenths,
                         enabled: !widget.busy,
-                        format: (t) => '$t 초',
+                        format: (t) => '${(t / 10).toStringAsFixed(1)}초',
                         onChange: (v) => widget.onChange(
-                          widget.config.copyWith(firstPhaseDuration: v),
+                          widget.config.copyWith(beatIntervalTenths: v),
+                        ),
+                      ),
+                      _TimeSetting(
+                        label: exercise.firstPhaseLabel,
+                        hint: '동작 박자',
+                        tooltip: '${exercise.firstPhaseLabel} 박자',
+                        value: widget.config.firstPhaseBeatCount,
+                        min: ExerciseSessionConfiguration.beatCountMin,
+                        max: ExerciseSessionConfiguration.beatCountMax,
+                        enabled: !widget.busy,
+                        format: (n) => '$n박',
+                        onChange: (v) => widget.onChange(
+                          widget.config.withPhaseBeats(first: v),
                         ),
                       ),
                       _TimeSetting(
                         label: exercise.secondPhaseLabel,
-                        hint: '돌아오는 구간',
-                        value: widget.config.secondPhaseDuration,
-                        min: ExerciseSessionConfiguration.secondPhaseMin,
-                        max: ExerciseSessionConfiguration.secondPhaseMax,
+                        hint: '동작 박자',
+                        tooltip: '${exercise.secondPhaseLabel} 박자',
+                        value: widget.config.secondPhaseBeatCount,
+                        min: ExerciseSessionConfiguration.beatCountMin,
+                        max: ExerciseSessionConfiguration.beatCountMax,
                         enabled: !widget.busy,
-                        format: (t) => '$t 초',
+                        format: (n) => '$n박',
                         onChange: (v) => widget.onChange(
-                          widget.config.copyWith(secondPhaseDuration: v),
+                          widget.config.withPhaseBeats(second: v),
+                        ),
+                      ),
+                      _TimeSetting(
+                        label: '시작 카운트다운',
+                        hint: '운동 전에 숫자를 세어 드려요',
+                        tooltip: '시작 카운트다운',
+                        value: widget.config.countdownSeconds,
+                        min: ExerciseSessionConfiguration.countdownMin,
+                        max: ExerciseSessionConfiguration.countdownMax,
+                        enabled: !widget.busy,
+                        format: (n) => '$n초',
+                        onChange: (v) => widget.onChange(
+                          widget.config.copyWith(countdownSeconds: v),
                         ),
                       ),
                       const SizedBox(height: 30),
@@ -377,6 +405,7 @@ class _TimeSetting extends StatelessWidget {
   const _TimeSetting({
     required this.label,
     required this.hint,
+    required this.tooltip,
     required this.value,
     required this.min,
     required this.max,
@@ -386,6 +415,7 @@ class _TimeSetting extends StatelessWidget {
   });
   final String label;
   final String hint;
+  final String tooltip; // prefix of the −/＋ tooltips, e.g. '리듬 간격'
   final int value;
   final int min;
   final int max;
@@ -436,7 +466,7 @@ class _TimeSetting extends StatelessWidget {
                   children: [
                     _step(
                       '−',
-                      '$label 시간 줄이기',
+                      '$tooltip 줄이기',
                       enabled && value > min ? () => onChange(value - 1) : null,
                     ),
                     Expanded(
@@ -453,7 +483,7 @@ class _TimeSetting extends StatelessWidget {
                     ),
                     _step(
                       '＋',
-                      '$label 시간 늘리기',
+                      '$tooltip 늘리기',
                       enabled && value < max ? () => onChange(value + 1) : null,
                     ),
                   ],

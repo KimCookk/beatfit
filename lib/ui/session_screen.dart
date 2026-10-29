@@ -177,7 +177,7 @@ class RepSessionScreen extends StatelessWidget {
       );
     }
     if (_countdown) {
-      final remaining = snapshot.remainingSecondsInPhase;
+      final remaining = snapshot.countdownRemaining;
       return _PhaseLayout(
         width: width,
         dotAsset: null,
@@ -234,9 +234,8 @@ class RepSessionScreen extends StatelessWidget {
     );
   }
 
-  Duration get _ringDuration => Duration(
-    milliseconds: (snapshot.phaseDurationSeconds * 1000).clamp(300, 60000),
-  );
+  Duration get _ringDuration =>
+      Duration(milliseconds: snapshot.phaseDurationMs.clamp(100, 80000));
 }
 
 /// A terminal message card (no retry) shown for `unsupported` — a permanently

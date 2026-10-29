@@ -52,6 +52,11 @@ class FakeWorkout implements WorkoutPlatform {
     calls.add('stop');
     snapshot.value = const SessionSnapshot(state: SessionState.stopped);
   }
+
+  int requestSnapshotCalls = 0;
+
+  @override
+  Future<void> requestSnapshot() async => requestSnapshotCalls++;
 }
 
 Future<void> tapVisible(WidgetTester tester, String text) async {
@@ -109,7 +114,7 @@ void main() {
     await tapVisible(tester, '운동 시작');
     platform.snapshot.value = const SessionSnapshot(
       state: SessionState.countdown,
-      remainingSecondsInPhase: 2,
+      countdownRemaining: 2,
     );
     await tester.pumpAndSettle();
     expect(find.text('2'), findsOneWidget);
@@ -119,7 +124,7 @@ void main() {
       repCount: 12,
       currentPhaseLabel: '밀기',
       currentPhaseType: PhaseType.active,
-      phaseDurationSeconds: 2,
+      phaseDurationMs: 2000,
     );
     await tester.pumpAndSettle();
     expect(find.text('12'), findsOneWidget);
@@ -131,7 +136,7 @@ void main() {
       repCount: 12,
       currentPhaseLabel: '돌아오기',
       currentPhaseType: PhaseType.returnMovement,
-      phaseDurationSeconds: 3,
+      phaseDurationMs: 3000,
     );
     await tester.pumpAndSettle();
     expect(find.text('12'), findsOneWidget);
@@ -212,26 +217,27 @@ void main() {
     expect(find.text('운동 시작'), findsOneWidget);
   });
 
-  testWidgets('duration stepper advances in whole-second increments', (
+  testWidgets('beat stepper advances in whole beats within 1..5', (
     tester,
   ) async {
     useTallViewport(tester);
     final platform = FakeWorkout();
     await tester.pumpWidget(RepBreathApp(platform: platform));
     await tester.pumpAndSettle();
-    // Default firstPhaseDuration = 2 → "2 초"; labels are action language.
-    expect(find.text('2 초'), findsOneWidget);
-    expect(find.text('1.5 초'), findsNothing);
-    final plus = find.byTooltip('밀기 시간 늘리기');
+    // Default chest press beats: 밀기 1박 / 돌아오기 2박; interval 1.0초.
+    expect(find.text('1박'), findsOneWidget);
+    expect(find.text('2박'), findsOneWidget);
+    expect(find.text('1.0초'), findsOneWidget);
+    final plus = find.byTooltip('밀기 박자 늘리기');
     await tester.ensureVisible(plus);
-    // Two whole-second taps: 2 → 3 → 4. No half-second step ever appears.
-    await tester.tap(plus);
-    await tester.pumpAndSettle();
-    expect(find.text('2.5 초'), findsNothing);
-    await tester.tap(plus);
-    await tester.pumpAndSettle();
-    expect(find.text('4 초'), findsOneWidget);
-    expect(find.text('3.5 초'), findsNothing);
+    for (var i = 0; i < 6; i++) {
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+    }
+    // 1 → 5 then clamped at the max.
+    expect(find.text('5박'), findsOneWidget);
+    expect(platform.saved.firstPhaseBeatCount, 5);
+    expect(platform.saved.secondPhaseBeatCount, 2);
   });
 
   testWidgets('audio failure returns to setup and allows a retry', (

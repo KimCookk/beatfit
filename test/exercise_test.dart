@@ -16,7 +16,7 @@ void main() {
       ]);
     });
 
-    test('carries the FR-2 action-language labels', () {
+    test('carries the spec §8 action-language labels', () {
       final labels = {
         for (final e in ExerciseRepository.items)
           e.id: [e.firstPhaseLabel, e.secondPhaseLabel],
@@ -28,7 +28,35 @@ void main() {
       expect(labels['legCurl'], ['다리 접기', '다리 펴기']);
       expect(labels['bicepCurl'], ['팔 접기', '팔 내리기']);
       // Squat labels are derived from its non-prep phases (descend/ascend).
-      expect(labels['squat'], ['앉기', '일어서기']);
+      expect(labels['squat'], ['내려가기', '올라오기']);
+    });
+
+    test('carries the spec §8 default beats', () {
+      final beats = {
+        for (final e in ExerciseRepository.items) e.id: e.defaultBeats,
+      };
+      expect(beats, {
+        'chestPress': const PhaseBeats(1, 2),
+        'latPulldown': const PhaseBeats(1, 2),
+        'shoulderPress': const PhaseBeats(1, 2),
+        'legPress': const PhaseBeats(1, 2),
+        'legCurl': const PhaseBeats(1, 2),
+        'bicepCurl': const PhaseBeats(1, 2),
+        'squat': const PhaseBeats(3, 1),
+      });
+    });
+
+    test('defaultBeats is derived from the template phases', () {
+      for (final e in ExerciseRepository.items) {
+        final pattern = e.breathingPattern;
+        expect(
+          e.defaultBeats,
+          PhaseBeats(
+            pattern.firstNonPrepPhase.defaultBeatCount!,
+            pattern.secondNonPrepPhase.defaultBeatCount!,
+          ),
+        );
+      }
     });
 
     test('bicep curl uses the standard pattern', () {
@@ -36,6 +64,10 @@ void main() {
       expect(bicep.breathingPattern.template.map((p) => p.type).toList(), [
         PhaseType.active,
         PhaseType.returnMovement,
+      ]);
+      expect(bicep.breathingPattern.template.map((p) => p.id).toList(), [
+        'active',
+        'return',
       ]);
     });
 
@@ -46,7 +78,10 @@ void main() {
         PhaseType.active,
         PhaseType.returnMovement,
       ]);
-      expect(squat.breathingPattern.template.first.displayName, '숨 참기 준비');
+      final prep = squat.breathingPattern.template.first;
+      expect(prep.id, 'bracing');
+      expect(prep.displayName, '숨 참기 준비');
+      expect(prep.defaultBeatCount, isNull);
     });
 
     test(

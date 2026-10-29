@@ -17,6 +17,9 @@ abstract class WorkoutPlatform {
   Future<void> pause();
   Future<void> resume();
   Future<void> stop();
+
+  /// Asks native to re-emit its current snapshot (spec §32 foreground resync).
+  Future<void> requestSnapshot();
 }
 
 /// Method-channel-backed platform. Serializes the plan under the `plan` key
@@ -66,6 +69,10 @@ class NativeWorkoutPlatform implements WorkoutPlatform {
 
   @override
   Future<void> stop() => _channel.invokeMethod<void>('stop');
+
+  @override
+  Future<void> requestSnapshot() =>
+      _channel.invokeMethod<void>('requestSnapshot');
 
   Future<void> dispose() async {
     await _subscription.cancel();

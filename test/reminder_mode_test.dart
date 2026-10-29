@@ -32,6 +32,9 @@ class FakeWorkout implements WorkoutPlatform {
   @override
   Future<void> stop() async =>
       snapshot.value = const SessionSnapshot(state: SessionState.stopped);
+  int requestSnapshotCalls = 0;
+  @override
+  Future<void> requestSnapshot() async => requestSnapshotCalls++;
 }
 
 /// Use a tall viewport so the settings ListView lays out without the default

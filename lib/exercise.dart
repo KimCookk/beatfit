@@ -13,14 +13,39 @@ enum BreathingCue { inhale, exhale, hold, none }
 @immutable
 class ExercisePhase {
   const ExercisePhase({
+    required this.id,
     required this.type,
     required this.displayName,
     required this.breathingCue,
+    this.defaultBeatCount,
   });
 
+  final String id; // 'active' | 'return' | 'bracing' (unique within a plan)
   final PhaseType type;
   final String displayName; // action language, e.g. "밀기"
   final BreathingCue breathingCue;
+
+  /// Catalog default beat count; null for the non-adjustable bracing phase.
+  final int? defaultBeatCount;
+}
+
+/// Per-exercise beat counts of the two adjustable phases (design §1.3).
+@immutable
+class PhaseBeats {
+  const PhaseBeats(this.first, this.second);
+
+  final int first;
+  final int second;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PhaseBeats && other.first == first && other.second == second;
+
+  @override
+  int get hashCode => Object.hash(first, second);
+
+  @override
+  String toString() => 'PhaseBeats($first, $second)';
 }
 
 /// The ordered phase template for an exercise, expressed purely as data
@@ -36,16 +61,22 @@ class BreathingPattern {
   BreathingPattern.standard({
     required String firstPhaseLabel,
     required String secondPhaseLabel,
+    required int firstPhaseBeats,
+    required int secondPhaseBeats,
   }) : this._(<ExercisePhase>[
          ExercisePhase(
+           id: 'active',
            type: PhaseType.active,
            displayName: firstPhaseLabel,
            breathingCue: BreathingCue.exhale,
+           defaultBeatCount: firstPhaseBeats,
          ),
          ExercisePhase(
+           id: 'return',
            type: PhaseType.returnMovement,
            displayName: secondPhaseLabel,
            breathingCue: BreathingCue.inhale,
+           defaultBeatCount: secondPhaseBeats,
          ),
        ]);
 
@@ -55,21 +86,28 @@ class BreathingPattern {
     required String preparationLabel,
     required String descendLabel,
     required String ascendLabel,
+    required int descendBeats,
+    required int ascendBeats,
   }) : this._(<ExercisePhase>[
          ExercisePhase(
+           id: 'bracing',
            type: PhaseType.breathingPreparation,
            displayName: preparationLabel,
            breathingCue: BreathingCue.inhale,
          ),
          ExercisePhase(
+           id: 'active',
            type: PhaseType.active,
            displayName: descendLabel,
            breathingCue: BreathingCue.none,
+           defaultBeatCount: descendBeats,
          ),
          ExercisePhase(
+           id: 'return',
            type: PhaseType.returnMovement,
            displayName: ascendLabel,
            breathingCue: BreathingCue.exhale,
+           defaultBeatCount: ascendBeats,
          ),
        ]);
 
@@ -113,6 +151,13 @@ class Exercise {
   /// template.
   String get secondPhaseLabel =>
       breathingPattern.secondNonPrepPhase.displayName;
+
+  /// Catalog default beats of the two adjustable phases, read from the
+  /// template (single source of truth, design §1.4).
+  PhaseBeats get defaultBeats => PhaseBeats(
+    breathingPattern.firstNonPrepPhase.defaultBeatCount ?? 1,
+    breathingPattern.secondNonPrepPhase.defaultBeatCount ?? 1,
+  );
 }
 
 /// The 7-exercise MVP catalog (FR-2, NFR-2). Adding an eighth is a single list
@@ -125,6 +170,8 @@ abstract final class ExerciseRepository {
       breathingPattern: BreathingPattern.standard(
         firstPhaseLabel: '밀기',
         secondPhaseLabel: '돌아오기',
+        firstPhaseBeats: 1,
+        secondPhaseBeats: 2,
       ),
       reminderText: '가슴을 펴고 바를 밀어낼 준비를 하세요',
     ),
@@ -134,6 +181,8 @@ abstract final class ExerciseRepository {
       breathingPattern: BreathingPattern.standard(
         firstPhaseLabel: '당기기',
         secondPhaseLabel: '돌아오기',
+        firstPhaseBeats: 1,
+        secondPhaseBeats: 2,
       ),
       reminderText: '바를 잡고 끌어내릴 준비를 하세요',
     ),
@@ -143,6 +192,8 @@ abstract final class ExerciseRepository {
       breathingPattern: BreathingPattern.standard(
         firstPhaseLabel: '밀어올리기',
         secondPhaseLabel: '내려오기',
+        firstPhaseBeats: 1,
+        secondPhaseBeats: 2,
       ),
       reminderText: '어깨를 펴고 위로 밀어올릴 준비를 하세요',
     ),
@@ -152,6 +203,8 @@ abstract final class ExerciseRepository {
       breathingPattern: BreathingPattern.standard(
         firstPhaseLabel: '밀기',
         secondPhaseLabel: '돌아오기',
+        firstPhaseBeats: 1,
+        secondPhaseBeats: 2,
       ),
       reminderText: '발을 디디고 밀어낼 준비를 하세요',
     ),
@@ -161,6 +214,8 @@ abstract final class ExerciseRepository {
       breathingPattern: BreathingPattern.standard(
         firstPhaseLabel: '다리 접기',
         secondPhaseLabel: '다리 펴기',
+        firstPhaseBeats: 1,
+        secondPhaseBeats: 2,
       ),
       reminderText: '다리를 걸고 접을 준비를 하세요',
     ),
@@ -170,6 +225,8 @@ abstract final class ExerciseRepository {
       breathingPattern: BreathingPattern.standard(
         firstPhaseLabel: '팔 접기',
         secondPhaseLabel: '팔 내리기',
+        firstPhaseBeats: 1,
+        secondPhaseBeats: 2,
       ),
       reminderText: '팔을 내리고 들어올릴 준비를 하세요',
     ),
@@ -178,8 +235,10 @@ abstract final class ExerciseRepository {
       name: '스쿼트',
       breathingPattern: BreathingPattern.bracing(
         preparationLabel: '숨 참기 준비',
-        descendLabel: '앉기',
-        ascendLabel: '일어서기',
+        descendLabel: '내려가기',
+        ascendLabel: '올라오기',
+        descendBeats: 3,
+        ascendBeats: 1,
       ),
       reminderText: '숨을 들이마시고 앉을 준비를 하세요',
     ),
@@ -194,78 +253,156 @@ abstract final class ExerciseRepository {
       items.any((e) => e.id == id) ? id! : first.id;
 }
 
-/// User-chosen session configuration (design §3.4). Integer seconds only; no
-/// half-second / mode / order fields remain. Persisted via loadSettings/
-/// saveSettings; old persisted keys are discarded to defaults on load.
+/// User-chosen session configuration on the beat grid (design §1.3).
+///
+/// The rhythm interval is stored canonically as integer tenths of a second
+/// (5..20 → 0.5–2.0 s) so 0.1-step changes never accumulate float error.
+/// Beat counts are stored per exercise; the interval, countdown and toggles
+/// are global. The constructor clamps every value and never throws.
 @immutable
 class ExerciseSessionConfiguration {
   ExerciseSessionConfiguration({
     String? exerciseId,
-    int firstPhaseDuration = defaultFirstPhaseDuration,
-    int secondPhaseDuration = defaultSecondPhaseDuration,
+    double beatIntervalSeconds = defaultBeatIntervalSeconds,
+    int? beatIntervalTenths,
+    Map<String, PhaseBeats> phaseBeatCounts = const {},
+    int countdownSeconds = defaultCountdownSeconds,
     this.reminderEnabled = false,
     this.breathingCueEnabled = true,
   }) : exerciseId = ExerciseRepository.resolveId(exerciseId),
-       firstPhaseDuration = firstPhaseDuration.clamp(
-         firstPhaseMin,
-         firstPhaseMax,
-       ),
-       secondPhaseDuration = secondPhaseDuration.clamp(
-         secondPhaseMin,
-         secondPhaseMax,
-       );
+       beatIntervalTenths =
+           (beatIntervalTenths ??
+                   (beatIntervalSeconds.isFinite
+                       ? (beatIntervalSeconds.clamp(0.0, 100.0) * 10).round()
+                       : 10))
+               .clamp(beatIntervalMinTenths, beatIntervalMaxTenths),
+       phaseBeatCounts = _sanitizeBeats(phaseBeatCounts),
+       countdownSeconds = countdownSeconds.clamp(countdownMin, countdownMax);
 
   final String exerciseId;
-  final int firstPhaseDuration; // integer seconds, clamp 1..10
-  final int secondPhaseDuration; // integer seconds, clamp 1..15
+
+  /// Canonical rhythm interval in tenths of a second, 5..20.
+  final int beatIntervalTenths;
+
+  /// Per-exercise beat overrides; unmodifiable, known ids only, clamped 1..5.
+  final Map<String, PhaseBeats> phaseBeatCounts;
+
+  /// User start countdown in seconds, 0..15 (0 = no countdown).
+  final int countdownSeconds;
   final bool reminderEnabled;
   final bool breathingCueEnabled;
 
-  static const firstPhaseMin = 1;
-  static const firstPhaseMax = 10;
-  static const secondPhaseMin = 1;
-  static const secondPhaseMax = 15;
+  static const beatIntervalMinTenths = 5;
+  static const beatIntervalMaxTenths = 20;
+  static const defaultBeatIntervalSeconds = 1.0;
+  static const beatCountMin = 1;
+  static const beatCountMax = 5;
+  static const countdownMin = 0;
+  static const countdownMax = 15;
+  static const defaultCountdownSeconds = 5;
 
-  static const defaultFirstPhaseDuration = 2;
-  static const defaultSecondPhaseDuration = 3;
+  /// Rhythm interval (리듬 간격) in seconds; exactly what goes into the plan.
+  double get beatIntervalSeconds => beatIntervalTenths / 10;
 
-  /// Decodes a persisted settings map. Old keys (`contractionHalf`,
-  /// `releaseHalf`, `contractionFirst`, `mode`, `preparation`) have no clean
-  /// migration and are ignored; a map lacking the new keys yields defaults
-  /// (design §3.4).
+  /// Beats of the selected exercise: user override ?? catalog default.
+  PhaseBeats get phaseBeats =>
+      phaseBeatCounts[exerciseId] ??
+      ExerciseRepository.byId(exerciseId).defaultBeats;
+
+  int get firstPhaseBeatCount => phaseBeats.first; // spec §20 accessor
+  int get secondPhaseBeatCount => phaseBeats.second; // spec §20 accessor
+
+  static int _clampBeat(int v) => v.clamp(beatCountMin, beatCountMax);
+
+  static Map<String, PhaseBeats> _sanitizeBeats(Map<String, PhaseBeats> raw) {
+    final out = <String, PhaseBeats>{};
+    raw.forEach((id, beats) {
+      if (ExerciseRepository.items.any((e) => e.id == id)) {
+        out[id] = PhaseBeats(_clampBeat(beats.first), _clampBeat(beats.second));
+      }
+    });
+    return Map.unmodifiable(out);
+  }
+
+  static int? _intOrNull(Object? v) {
+    if (v is! num || !v.isFinite) return null;
+    return v.clamp(-1000, 1000).round();
+  }
+
+  /// Decodes a persisted settings map tolerantly (design §1.3 table). Old
+  /// per-phase seconds keys are ignored (design §7).
   factory ExerciseSessionConfiguration.fromMap(Map<Object?, Object?> values) {
+    final interval = values['beatIntervalSeconds'];
+    final beats = <String, PhaseBeats>{};
+    final rawBeats = values['phaseBeatCounts'];
+    if (rawBeats is Map) {
+      rawBeats.forEach((key, value) {
+        if (key is! String || value is! List || value.length != 2) return;
+        final first = _intOrNull(value[0]);
+        final second = _intOrNull(value[1]);
+        if (first == null || second == null) return;
+        beats[key] = PhaseBeats(first, second);
+      });
+    }
+    final exerciseId = values['exerciseId'];
+    final reminder = values['reminderEnabled'];
+    final cue = values['breathingCueEnabled'];
     return ExerciseSessionConfiguration(
-      exerciseId: values['exerciseId'] as String?,
-      firstPhaseDuration:
-          (values['firstPhaseDuration'] as num?)?.toInt() ??
-          defaultFirstPhaseDuration,
-      secondPhaseDuration:
-          (values['secondPhaseDuration'] as num?)?.toInt() ??
-          defaultSecondPhaseDuration,
-      reminderEnabled: values['reminderEnabled'] as bool? ?? false,
-      breathingCueEnabled: values['breathingCueEnabled'] as bool? ?? true,
+      exerciseId: exerciseId is String ? exerciseId : null,
+      beatIntervalSeconds: interval is num
+          ? interval.toDouble()
+          : defaultBeatIntervalSeconds,
+      phaseBeatCounts: beats,
+      countdownSeconds:
+          _intOrNull(values['countdownSeconds']) ?? defaultCountdownSeconds,
+      reminderEnabled: reminder is bool ? reminder : false,
+      breathingCueEnabled: cue is bool ? cue : true,
     );
   }
 
   Map<String, Object> toMap() => {
     'exerciseId': exerciseId,
-    'firstPhaseDuration': firstPhaseDuration,
-    'secondPhaseDuration': secondPhaseDuration,
+    'beatIntervalSeconds': beatIntervalSeconds,
+    'phaseBeatCounts': {
+      for (final e in phaseBeatCounts.entries)
+        e.key: [e.value.first, e.value.second],
+    },
+    'countdownSeconds': countdownSeconds,
     'reminderEnabled': reminderEnabled,
     'breathingCueEnabled': breathingCueEnabled,
   };
 
   ExerciseSessionConfiguration copyWith({
     String? exerciseId,
-    int? firstPhaseDuration,
-    int? secondPhaseDuration,
+    int? beatIntervalTenths,
+    int? countdownSeconds,
     bool? reminderEnabled,
     bool? breathingCueEnabled,
   }) => ExerciseSessionConfiguration(
     exerciseId: exerciseId ?? this.exerciseId,
-    firstPhaseDuration: firstPhaseDuration ?? this.firstPhaseDuration,
-    secondPhaseDuration: secondPhaseDuration ?? this.secondPhaseDuration,
+    beatIntervalTenths: beatIntervalTenths ?? this.beatIntervalTenths,
+    phaseBeatCounts: phaseBeatCounts,
+    countdownSeconds: countdownSeconds ?? this.countdownSeconds,
     reminderEnabled: reminderEnabled ?? this.reminderEnabled,
     breathingCueEnabled: breathingCueEnabled ?? this.breathingCueEnabled,
   );
+
+  /// Sets the beat counts of the CURRENTLY SELECTED exercise only.
+  ExerciseSessionConfiguration withPhaseBeats({int? first, int? second}) {
+    final current = phaseBeats;
+    return ExerciseSessionConfiguration(
+      exerciseId: exerciseId,
+      beatIntervalTenths: beatIntervalTenths,
+      phaseBeatCounts: {
+        ...phaseBeatCounts,
+        exerciseId: PhaseBeats(
+          first ?? current.first,
+          second ?? current.second,
+        ),
+      },
+      countdownSeconds: countdownSeconds,
+      reminderEnabled: reminderEnabled,
+      breathingCueEnabled: breathingCueEnabled,
+    );
+  }
 }

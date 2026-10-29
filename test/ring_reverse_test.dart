@@ -31,6 +31,9 @@ class FakeWorkout implements WorkoutPlatform {
   @override
   Future<void> stop() async =>
       snapshot.value = const SessionSnapshot(state: SessionState.stopped);
+  int requestSnapshotCalls = 0;
+  @override
+  Future<void> requestSnapshot() async => requestSnapshotCalls++;
 }
 
 void main() {
@@ -65,7 +68,7 @@ void main() {
         repCount: 1,
         currentPhaseLabel: '밀기',
         currentPhaseType: PhaseType.active,
-        phaseDurationSeconds: 2,
+        phaseDurationMs: 2000,
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -79,7 +82,7 @@ void main() {
         repCount: 1,
         currentPhaseLabel: '돌아오기',
         currentPhaseType: PhaseType.returnMovement,
-        phaseDurationSeconds: 2,
+        phaseDurationMs: 2000,
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -100,7 +103,7 @@ void main() {
     // countdown uses the number-only layout — no ring at all.
     platform.snapshot.value = const SessionSnapshot(
       state: SessionState.countdown,
-      remainingSecondsInPhase: 3,
+      countdownRemaining: 3,
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);
@@ -110,7 +113,7 @@ void main() {
       state: SessionState.paused,
       repCount: 1,
       currentPhaseType: PhaseType.active,
-      phaseDurationSeconds: 2,
+      phaseDurationMs: 2000,
     );
     await tester.pumpAndSettle();
     expect(ringProgress(tester), 0);
