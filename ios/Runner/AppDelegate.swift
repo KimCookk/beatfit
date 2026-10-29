@@ -2,6 +2,7 @@ import Flutter
 import UIKit
 import AVFoundation
 import MediaPlayer
+import os.log
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -47,13 +48,14 @@ import MediaPlayer
 
 /// PhaseType wire names. The native engine NEVER branches on exercise id/name — only on these
 /// generic, plan-supplied phase shapes (AC-NFR-2.1/3.1).
-private enum PhaseType: String {
+/// internal (module-visible) so RunnerTests can `@testable import Runner` (design §3.1.1).
+enum PhaseType: String {
   case active
   case returnMovement
   case breathingPreparation
 }
 
-private enum BreathingCue: String {
+enum BreathingCue: String {
   case inhale
   case exhale
   case hold
@@ -94,6 +96,281 @@ private struct SessionPlan {
   let breathingCueEnabled: Bool
   let countdownSeconds: Int
   let isPreview: Bool
+}
+
+// MARK: - Beat-grid contract + pure timeline (beat-rhythm design §3.1.1, §4, §5.3, §6.2)
+//
+// Everything in this section is internal (module-visible) so RunnerTests can
+// `@testable import Runner`. It is pure: no AVFoundation, no os_log, no clock reads.
+
+enum TransitionType: String { case afterReminder, beforeWorkout }
+
+struct WorkoutPhase: Equatable {
+  let id: String
+  let type: PhaseType
+  let displayName: String
+  let beatCount: Int
+  let breathingCue: BreathingCue
+  let metronomeTickSource: String
+  let completesRep: Bool
+}
+
+struct DecodedPlan: Equatable {
+  let beatIntervalMs: Int
+  let countdownSeconds: Int
+  let transitionMs: Int
+  let phases: [WorkoutPhase]
+  let breathingCueEnabled: Bool
+  let reminderEnabled: Bool
+  let reminderVoiceText: String?
+  let isPreview: Bool
+}
+
+/// Associated value = offending wire key, e.g. .invalid("beatIntervalSeconds").
+enum PlanRejection: Error, Equatable { case missing(String), invalid(String) }
+
+enum StartStage: Equatable {
+  case reminder
+  case transition(TransitionType, durationMs: Int)
+  case countdown(seconds: Int)
+}
+
+/// All times are DispatchTime uptime nanoseconds.
+/// Beat-less segments (transition, reminder cap): beats == 0 and intervalNs == endNs − startNs
+/// (never 0: transitionMs ≥ 200 and capMs ≥ 3000 after validation). Beat segments: intervalNs > 0.
+struct Segment: Equatable {
+  let token: UInt64                      // segmentToken at arm time (§4.2)
+  let startNs: UInt64
+  let intervalNs: UInt64
+  let beats: Int
+  let endNs: UInt64
+  let capOnly: Bool
+}
+
+enum DueEvent: Equatable { case none, beat(Int), segmentEnd(scheduledEndNs: UInt64), heartbeat }
+
+/// Per-segment clock bookkeeping. Owned by the clock queue (§4.2.1).
+/// lastBeatFired: 0-based index of the last beat delivered (beat 0 is played by the engine at entry).
+/// lastHeartbeatNs: uptime of the last heartbeat (or of armSegment).
+struct ClockCursor: Equatable { var lastBeatFired: Int; var lastHeartbeatNs: UInt64 }
+
+/// Result of one `due()` evaluation. `cursor` is the bookkeeping AFTER applying `event`;
+/// `nextDeadlineNs` is computed from that updated cursor (nil = do not reschedule).
+struct DueResult: Equatable { let event: DueEvent; let cursor: ClockCursor; let nextDeadlineNs: UInt64? }
+
+/// Anchor decision for the segment that follows a scheduled end.
+struct Anchor: Equatable { let anchorNs: UInt64; let reanchored: Bool }
+
+enum SessionTimeline {
+  static let heartbeatNs: UInt64 = 1_000_000_000
+  static let reanchorThresholdNs: UInt64 = 250_000_000
+
+  /// Start stages before phase 0 (spec §14–16). Mirrors test/support/session_timeline.dart.
+  static func startSequence(reminderPresent: Bool, countdownSeconds: Int,
+                            transitionMs: Int, isPreview: Bool) -> [StartStage] {
+    if isPreview { return [] }                              // preview: phases only
+    var s: [StartStage] = []
+    if reminderPresent { s.append(.reminder) }              // duration = speech, capped (§3.3)
+    if countdownSeconds > 0 {
+      if reminderPresent { s.append(.transition(.afterReminder, durationMs: transitionMs)) }
+      s.append(.countdown(seconds: countdownSeconds))
+    }
+    s.append(.transition(.beforeWorkout, durationMs: transitionMs))
+    return s                                                // then: phases[0]
+  }
+
+  /// Phase Duration = beatInterval × beatCount (spec §25), integer milliseconds.
+  static func phaseDurationMs(beatIntervalMs: Int, beatCount: Int) -> Int {
+    beatIntervalMs * beatCount
+  }
+
+  /// Absolute deadline of every beat k in 0..<beats: start + k·interval (additions only).
+  static func beatDeadlines(startNs: UInt64, intervalNs: UInt64, beats: Int) -> [UInt64] {
+    guard beats > 0 else { return [] }
+    return (0..<beats).map { startNs + UInt64($0) * intervalNs }
+  }
+
+  /// Signed delta a − b in ns; never traps. EVERY subtraction of two clock times (UInt64)
+  /// goes through this (§4.1). Saturating, so even |a − b| > Int64.max cannot trap.
+  @inline(__always) static func deltaNs(_ a: UInt64, _ b: UInt64) -> Int64 {
+    a >= b ? Int64(clamping: a - b) : -Int64(clamping: b - a)
+  }
+
+  /// Saturating clock-time addition (deadlines never wrap past UInt64.max).
+  @inline(__always) private static func plus(_ a: UInt64, _ b: UInt64) -> UInt64 {
+    let (v, overflow) = a.addingReportingOverflow(b)
+    return overflow ? UInt64.max : v
+  }
+
+  /// min(nextBeatDeadline, endNs, lastHeartbeatNs + 1 s), evaluated on the given cursor (§4.2).
+  private static func nextDeadline(segment: Segment, cursor: ClockCursor) -> UInt64 {
+    var next = min(segment.endNs, plus(cursor.lastHeartbeatNs, heartbeatNs))
+    if segment.beats > 0, cursor.lastBeatFired + 1 < segment.beats {
+      let (offset, overflow) = UInt64(cursor.lastBeatFired + 1)
+        .multipliedReportingOverflow(by: segment.intervalNs)
+      next = min(next, overflow ? UInt64.max : plus(segment.startNs, offset))
+    }
+    return next
+  }
+
+  /// Pure. The single event to deliver now, the cursor after applying it, and the next
+  /// absolute deadline computed from that updated cursor (nil = stay idle).
+  /// Precedence: stale token → early → end → beat → heartbeat → none (§4.2).
+  static func due(nowNs: UInt64, segment: Segment, currentToken: UInt64,
+                  cursor: ClockCursor) -> DueResult {
+    // 1. stale
+    guard segment.token == currentToken else {
+      return DueResult(event: .none, cursor: cursor, nextDeadlineNs: nil)
+    }
+    // 2. early / out-of-order read
+    let elapsed = deltaNs(nowNs, segment.startNs)
+    if elapsed < 0 {
+      return DueResult(event: .none, cursor: cursor,
+                       nextDeadlineNs: nextDeadline(segment: segment, cursor: cursor))
+    }
+    // 3. end (wins over an overdue beat)
+    if nowNs >= segment.endNs {
+      return DueResult(event: .segmentEnd(scheduledEndNs: segment.endNs), cursor: cursor,
+                       nextDeadlineNs: nil)
+    }
+    var updated = cursor
+    // 4. beat — only for beat segments; the highest overdue index, intermediate ones skipped.
+    if segment.beats > 0, segment.intervalNs > 0 {
+      let floorIndex = UInt64(elapsed) / segment.intervalNs
+      let k = Int(min(floorIndex, UInt64(segment.beats - 1)))
+      if k > cursor.lastBeatFired {
+        updated.lastBeatFired = k
+        return DueResult(event: .beat(k), cursor: updated,
+                         nextDeadlineNs: nextDeadline(segment: segment, cursor: updated))
+      }
+    }
+    // 5. heartbeat — re-seeded at now, so a stall yields one heartbeat, not a burst.
+    if nowNs >= plus(cursor.lastHeartbeatNs, heartbeatNs) {
+      updated.lastHeartbeatNs = nowNs
+      return DueResult(event: .heartbeat, cursor: updated,
+                       nextDeadlineNs: nextDeadline(segment: segment, cursor: updated))
+    }
+    // 6. nothing due yet (fire within leeway)
+    return DueResult(event: .none, cursor: cursor,
+                     nextDeadlineNs: nextDeadline(segment: segment, cursor: cursor))
+  }
+
+  /// Anchor for the segment that follows `scheduledEndNs` (§4.3): the scheduled end when
+  /// deltaNs(now, end) ≤ threshold (including now < end), else re-anchor at now.
+  static func nextAnchor(scheduledEndNs: UInt64, nowNs: UInt64) -> Anchor {
+    if deltaNs(nowNs, scheduledEndNs) <= Int64(reanchorThresholdNs) {
+      return Anchor(anchorNs: scheduledEndNs, reanchored: false)
+    }
+    return Anchor(anchorNs: nowNs, reanchored: true)
+  }
+
+  /// 0-based beat index containing `elapsedNs`. 0 when beats == 0 or intervalNs == 0;
+  /// otherwise min(Int(elapsedNs / intervalNs), beats − 1) (§5.3).
+  static func beatIndex(elapsedNs: UInt64, intervalNs: UInt64, beats: Int) -> Int {
+    guard beats > 0, intervalNs > 0 else { return 0 }
+    return Int(min(elapsedNs / intervalNs, UInt64(beats - 1)))
+  }
+
+  // MARK: validatePlan (§6.2)
+
+  /// Validates the INNER plan dictionary (the engine unwraps arguments["plan"]). Rejects the
+  /// spec §34 invariant violations, clamps the outer defensive bounds. Pure: no logging here.
+  static func validatePlan(_ map: [String: Any]) -> Result<DecodedPlan, PlanRejection> {
+    do {
+      guard let intervalSeconds = try number(map, "beatIntervalSeconds") else {
+        throw PlanRejection.missing("beatIntervalSeconds")
+      }
+      guard intervalSeconds.isFinite, intervalSeconds > 0 else {
+        throw PlanRejection.invalid("beatIntervalSeconds")
+      }
+      let beatIntervalMs = Int((min(5.0, max(0.2, intervalSeconds)) * 1000).rounded())
+
+      guard let rawPhasesValue = present(map["phases"]) else { throw PlanRejection.missing("phases") }
+      guard let rawPhases = rawPhasesValue as? [Any] else { throw PlanRejection.invalid("phases") }
+      guard !rawPhases.isEmpty else { throw PlanRejection.missing("phases") }
+      var phases: [WorkoutPhase] = []
+      for rawPhase in rawPhases {
+        guard let raw = rawPhase as? [String: Any] else { throw PlanRejection.invalid("phases") }
+        guard let typeRaw = try string(raw, "type") else { throw PlanRejection.missing("type") }
+        guard let type = PhaseType(rawValue: typeRaw) else { throw PlanRejection.invalid("type") }
+        guard let cueRaw = try string(raw, "breathingCue") else {
+          throw PlanRejection.missing("breathingCue")
+        }
+        guard let cue = BreathingCue(rawValue: cueRaw) else {
+          throw PlanRejection.invalid("breathingCue")
+        }
+        guard let beats = try integral(raw, "beatCount") else { throw PlanRejection.missing("beatCount") }
+        guard beats >= 1 else { throw PlanRejection.invalid("beatCount") }
+        phases.append(WorkoutPhase(
+          id: try string(raw, "id") ?? "",
+          type: type,
+          displayName: try string(raw, "displayName") ?? "",
+          beatCount: Int(min(16.0, beats)),
+          breathingCue: cue,
+          metronomeTickSource: try string(raw, "metronomeTickSource") ?? "",
+          completesRep: try bool(raw, "completesRep") ?? false))
+      }
+
+      let countdown = try integral(map, "countdownSeconds") ?? 0
+      guard countdown >= 0 else { throw PlanRejection.invalid("countdownSeconds") }
+
+      let transitionSeconds = try number(map, "transitionIntervalSeconds") ?? 1.0
+      guard transitionSeconds.isFinite, transitionSeconds > 0 else {
+        throw PlanRejection.invalid("transitionIntervalSeconds")
+      }
+      let transitionMs = Int((min(3.0, max(0.2, transitionSeconds)) * 1000).rounded())
+
+      return .success(DecodedPlan(
+        beatIntervalMs: beatIntervalMs,
+        countdownSeconds: Int(min(60.0, countdown)),
+        transitionMs: transitionMs,
+        phases: phases,
+        breathingCueEnabled: try bool(map, "breathingCueEnabled") ?? true,
+        reminderEnabled: try bool(map, "reminderEnabled") ?? false,
+        reminderVoiceText: try string(map, "reminderVoiceText"),
+        isPreview: try bool(map, "isPreview") ?? false))
+    } catch let rejection as PlanRejection {
+      return .failure(rejection)
+    } catch {
+      return .failure(.invalid("plan"))
+    }
+  }
+
+  /// nil for a missing key or an explicit null (NSNull from the Flutter codec).
+  private static func present(_ value: Any?) -> Any? {
+    guard let value, !(value is NSNull) else { return nil }
+    return value
+  }
+
+  private static func isBoolean(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
+
+  /// A non-Boolean NSNumber as Double; nil when missing; throws .invalid(key) otherwise.
+  private static func number(_ map: [String: Any], _ key: String) throws -> Double? {
+    guard let value = present(map[key]) else { return nil }
+    guard let n = value as? NSNumber, !isBoolean(n) else { throw PlanRejection.invalid(key) }
+    return n.doubleValue
+  }
+
+  /// Like `number`, but additionally requires a finite integral value (returned as Double so
+  /// clamping happens before any Int conversion).
+  private static func integral(_ map: [String: Any], _ key: String) throws -> Double? {
+    guard let d = try number(map, key) else { return nil }
+    guard d.isFinite, d == d.rounded() else { throw PlanRejection.invalid(key) }
+    return d
+  }
+
+  private static func string(_ map: [String: Any], _ key: String) throws -> String? {
+    guard let value = present(map[key]) else { return nil }
+    guard let s = value as? String else { throw PlanRejection.invalid(key) }
+    return s
+  }
+
+  /// Must be a Boolean NSNumber (Swift Bool / Flutter bool); numbers 0/1 are rejected.
+  private static func bool(_ map: [String: Any], _ key: String) throws -> Bool? {
+    guard let value = present(map[key]) else { return nil }
+    guard let n = value as? NSNumber, isBoolean(n) else { throw PlanRejection.invalid(key) }
+    return n.boolValue
+  }
 }
 
 // MARK: - WorkoutEngine (generic executor + single source of truth, §2.1)

@@ -1,12 +1,374 @@
-import Flutter
-import UIKit
 import XCTest
+@testable import Runner
 
-class RunnerTests: XCTestCase {
+/// Pure SessionTimeline / validatePlan tests (beat-rhythm design §11.2). No AVFoundation.
+final class SessionTimelineTests: XCTestCase {
+  private let s: UInt64 = 1_000_000_000            // 1 s in ns
+  private let ms: UInt64 = 1_000_000               // 1 ms in ns
+  private let start: UInt64 = 10_000_000_000       // arbitrary uptime anchor
 
-  func testExample() {
-    // If you add code to the Runner application, consider adding tests here.
-    // See https://developer.apple.com/documentation/xctest for more information about using XCTest.
+  private func segment(token: UInt64 = 1, intervalMs: UInt64, beats: Int) -> Segment {
+    let intervalNs = intervalMs * ms
+    return Segment(token: token, startNs: start, intervalNs: intervalNs, beats: beats,
+                   endNs: start + UInt64(beats) * intervalNs, capOnly: false)
   }
 
+  private func beatless(token: UInt64 = 1, lengthMs: UInt64) -> Segment {
+    let len = lengthMs * ms
+    return Segment(token: token, startNs: start, intervalNs: len, beats: 0,
+                   endNs: start + len, capOnly: false)
+  }
+
+  // MARK: TC-1 / TC-2 / TC-11 / spec §25 — durations and beat deadlines
+
+  func testTC1_oneSecondOneTwoBeats() {
+    XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: 1000, beatCount: 1), 1000)
+    XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: 1000, beatCount: 2), 2000)
+    XCTAssertEqual(SessionTimeline.beatDeadlines(startNs: start, intervalNs: s, beats: 1), [start])
+    XCTAssertEqual(SessionTimeline.beatDeadlines(startNs: start, intervalNs: s, beats: 2),
+                   [start, start + s])
+  }
+
+  func testTC2_halfSecondTwoThreeBeats() {
+    XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: 500, beatCount: 2), 1000)
+    XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: 500, beatCount: 3), 1500)
+    XCTAssertEqual(SessionTimeline.beatDeadlines(startNs: start, intervalNs: 500 * ms, beats: 3),
+                   [start, start + 500 * ms, start + 1000 * ms])
+  }
+
+  func testTC11_intervalChangeKeepsRatio() {
+    XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: 700, beatCount: 1), 700)
+    XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: 700, beatCount: 2), 1400)
+  }
+
+  func testSpec25_pointEightTimesThree() {
+    XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: 800, beatCount: 3), 2400)
+    XCTAssertEqual(SessionTimeline.beatDeadlines(startNs: start, intervalNs: 800 * ms, beats: 3),
+                   [start, start + 800 * ms, start + 1600 * ms])
+    XCTAssertEqual(SessionTimeline.beatDeadlines(startNs: start, intervalNs: s, beats: 0), [])
+  }
+
+  // MARK: TC-3 / TC-4 / TC-5 / TC-7 — start sequence
+
+  func testTC3_reminderOnCountdownFive() {
+    XCTAssertEqual(
+      SessionTimeline.startSequence(reminderPresent: true, countdownSeconds: 5,
+                                    transitionMs: 1000, isPreview: false),
+      [.reminder, .transition(.afterReminder, durationMs: 1000), .countdown(seconds: 5),
+       .transition(.beforeWorkout, durationMs: 1000)])
+  }
+
+  func testTC4_reminderOffCountdownFive() {
+    XCTAssertEqual(
+      SessionTimeline.startSequence(reminderPresent: false, countdownSeconds: 5,
+                                    transitionMs: 1000, isPreview: false),
+      [.countdown(seconds: 5), .transition(.beforeWorkout, durationMs: 1000)])
+  }
+
+  func testTC5_reminderOnCountdownZero() {
+    XCTAssertEqual(
+      SessionTimeline.startSequence(reminderPresent: true, countdownSeconds: 0,
+                                    transitionMs: 1000, isPreview: false),
+      [.reminder, .transition(.beforeWorkout, durationMs: 1000)])
+  }
+
+  func testTC7_reminderOffCountdownZero() {
+    XCTAssertEqual(
+      SessionTimeline.startSequence(reminderPresent: false, countdownSeconds: 0,
+                                    transitionMs: 1000, isPreview: false),
+      [.transition(.beforeWorkout, durationMs: 1000)])
+  }
+
+  func testPreviewHasNoStartStages() {
+    XCTAssertEqual(
+      SessionTimeline.startSequence(reminderPresent: true, countdownSeconds: 5,
+                                    transitionMs: 1000, isPreview: true), [])
+  }
+
+  // MARK: due()
+
+  func testDueOnTimeBeat() {
+    let seg = segment(intervalMs: 1000, beats: 3)
+    let r = SessionTimeline.due(nowNs: start + s, segment: seg, currentToken: 1,
+                                cursor: ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start))
+    XCTAssertEqual(r.event, .beat(1))
+    XCTAssertEqual(r.cursor, ClockCursor(lastBeatFired: 1, lastHeartbeatNs: start))
+    // Heartbeat (start + 1 s) is overdue too, so the next deadline is now.
+    XCTAssertEqual(r.nextDeadlineNs, start + s)
+  }
+
+  func testDueEarlyNeverTraps() {
+    let seg = segment(intervalMs: 1000, beats: 3)
+    let cursor = ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start)
+    let r = SessionTimeline.due(nowNs: start - 5 * ms, segment: seg, currentToken: 1, cursor: cursor)
+    XCTAssertEqual(r.event, .none)
+    XCTAssertEqual(r.cursor, cursor)
+    XCTAssertEqual(r.nextDeadlineNs, start + s)
+    // now == 0 (before any start) is also safe.
+    XCTAssertEqual(SessionTimeline.due(nowNs: 0, segment: seg, currentToken: 1, cursor: cursor).event,
+                   .none)
+  }
+
+  func testDueOneBeatLate() {
+    let seg = segment(intervalMs: 1000, beats: 3)
+    let r = SessionTimeline.due(nowNs: start + s + 300 * ms, segment: seg, currentToken: 1,
+                                cursor: ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start + 500 * ms))
+    XCTAssertEqual(r.event, .beat(1))
+    XCTAssertEqual(r.cursor.lastBeatFired, 1)
+    XCTAssertEqual(r.nextDeadlineNs, start + 1500 * ms)   // heartbeat before beat 2 at +2 s
+  }
+
+  func testDueMultiBeatStallDeliversSingleHighestBeat() {
+    let seg = segment(intervalMs: 500, beats: 5)          // end = start + 2.5 s
+    let r = SessionTimeline.due(nowNs: start + 1700 * ms, segment: seg, currentToken: 1,
+                                cursor: ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start + 1600 * ms))
+    XCTAssertEqual(r.event, .beat(3))
+    XCTAssertEqual(r.cursor.lastBeatFired, 3)
+    XCTAssertEqual(r.nextDeadlineNs, start + 2000 * ms)
+    let again = SessionTimeline.due(nowNs: start + 1700 * ms, segment: seg, currentToken: 1,
+                                    cursor: r.cursor)
+    XCTAssertEqual(again.event, .none)
+  }
+
+  func testDuePastEndDeliversEndEvenWithOverdueBeat() {
+    let seg = segment(intervalMs: 1000, beats: 3)
+    let cursor = ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start)
+    let r = SessionTimeline.due(nowNs: seg.endNs + 10 * ms, segment: seg, currentToken: 1, cursor: cursor)
+    XCTAssertEqual(r, DueResult(event: .segmentEnd(scheduledEndNs: seg.endNs), cursor: cursor,
+                                nextDeadlineNs: nil))
+    // (d) exactly at end, too.
+    XCTAssertEqual(
+      SessionTimeline.due(nowNs: seg.endNs, segment: seg, currentToken: 1, cursor: cursor).event,
+      .segmentEnd(scheduledEndNs: seg.endNs))
+  }
+
+  func testDueBeatlessSegmentNeverBeats() {
+    let seg = beatless(lengthMs: 1000)                    // transition, intervalNs = 1e9
+    let cursor = ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start)
+    let mid = SessionTimeline.due(nowNs: start + 500 * ms, segment: seg, currentToken: 1, cursor: cursor)
+    XCTAssertEqual(mid.event, .none)
+    XCTAssertEqual(mid.nextDeadlineNs, min(seg.endNs, start + s))
+    for t in stride(from: start, to: seg.endNs, by: Int(100 * ms)) {
+      let r = SessionTimeline.due(nowNs: t, segment: seg, currentToken: 1, cursor: cursor)
+      if case .beat = r.event { XCTFail("beat on a beat-less segment at \(t)") }
+    }
+  }
+
+  func testDueStaleTokenIsInert() {
+    let seg = segment(token: 3, intervalMs: 1000, beats: 3)
+    let cursor = ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start)
+    XCTAssertEqual(
+      SessionTimeline.due(nowNs: start + 2 * s, segment: seg, currentToken: 4, cursor: cursor),
+      DueResult(event: .none, cursor: cursor, nextDeadlineNs: nil))
+  }
+
+  // (a) no duplicate beat when the returned cursor is fed back.
+  func testDueNoDuplicateBeat() {
+    let seg = segment(intervalMs: 1000, beats: 3)
+    let t = start + s + 20 * ms
+    let r1 = SessionTimeline.due(nowNs: t, segment: seg, currentToken: 1,
+                                 cursor: ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start))
+    XCTAssertEqual(r1.event, .beat(1))
+    XCTAssertEqual(r1.cursor.lastBeatFired, 1)
+    let r2 = SessionTimeline.due(nowNs: t, segment: seg, currentToken: 1, cursor: r1.cursor)
+    XCTAssertNotEqual(r2.event, .beat(1))
+    XCTAssertTrue(r2.event == .none || r2.event == .heartbeat)
+  }
+
+  // (b) beat-less heartbeat.
+  func testDueBeatlessHeartbeat() {
+    let seg = beatless(lengthMs: 3500)                    // reminder-cap-like
+    let t = start + 1200 * ms
+    let r = SessionTimeline.due(nowNs: t, segment: seg, currentToken: 1,
+                                cursor: ClockCursor(lastBeatFired: 0, lastHeartbeatNs: start))
+    XCTAssertEqual(r.event, .heartbeat)
+    XCTAssertEqual(r.cursor.lastHeartbeatNs, t)
+    XCTAssertEqual(r.nextDeadlineNs, min(seg.endNs, t + 1_000_000_000))
+  }
+
+  // (c) precedence at a shared deadline: beat, then heartbeat, then none.
+  func testDuePrecedenceAtSharedDeadline() {
+    let seg = segment(intervalMs: 500, beats: 4)          // end = start + 2 s
+    let now = start + s
+    let r1 = SessionTimeline.due(nowNs: now, segment: seg, currentToken: 1,
+                                 cursor: ClockCursor(lastBeatFired: 1, lastHeartbeatNs: start))
+    XCTAssertEqual(r1, DueResult(event: .beat(2), cursor: ClockCursor(lastBeatFired: 2, lastHeartbeatNs: start),
+                                 nextDeadlineNs: start + s))
+    let r2 = SessionTimeline.due(nowNs: now, segment: seg, currentToken: 1, cursor: r1.cursor)
+    XCTAssertEqual(r2, DueResult(event: .heartbeat, cursor: ClockCursor(lastBeatFired: 2, lastHeartbeatNs: now),
+                                 nextDeadlineNs: start + 1500 * ms))
+    let r3 = SessionTimeline.due(nowNs: now, segment: seg, currentToken: 1, cursor: r2.cursor)
+    XCTAssertEqual(r3.event, .none)
+    XCTAssertEqual(r3.cursor, r2.cursor)
+    XCTAssertEqual(r3.nextDeadlineNs, start + 1500 * ms)
+  }
+
+  // (e) a long stall yields one heartbeat, re-seeded at now.
+  func testDueStallHeartbeatNoBurst() {
+    let seg = beatless(lengthMs: 20_000)
+    let last = start
+    let now = last + 5 * s
+    let r = SessionTimeline.due(nowNs: now, segment: seg, currentToken: 1,
+                                cursor: ClockCursor(lastBeatFired: 0, lastHeartbeatNs: last))
+    XCTAssertEqual(r.event, .heartbeat)
+    XCTAssertEqual(r.cursor.lastHeartbeatNs, now)
+    XCTAssertEqual(r.nextDeadlineNs, now + s)
+    XCTAssertEqual(SessionTimeline.due(nowNs: now, segment: seg, currentToken: 1, cursor: r.cursor).event,
+                   .none)
+  }
+
+  // MARK: deltaNs / nextAnchor / beatIndex
+
+  func testDeltaNsSignedAndSaturating() {
+    XCTAssertEqual(SessionTimeline.deltaNs(500, 1_000), -500)
+    XCTAssertEqual(SessionTimeline.deltaNs(1_000, 500), 500)
+    XCTAssertEqual(SessionTimeline.deltaNs(0, UInt64.max), -Int64.max)
+    XCTAssertEqual(SessionTimeline.deltaNs(UInt64.max, 0), Int64.max)
+  }
+
+  func testNextAnchor() {
+    XCTAssertEqual(SessionTimeline.nextAnchor(scheduledEndNs: 1_000, nowNs: 500),
+                   Anchor(anchorNs: 1_000, reanchored: false))
+    let end = start + 2 * s
+    XCTAssertEqual(SessionTimeline.nextAnchor(scheduledEndNs: end, nowNs: end + 3 * ms),
+                   Anchor(anchorNs: end, reanchored: false))
+    XCTAssertEqual(SessionTimeline.nextAnchor(scheduledEndNs: end, nowNs: end + 250 * ms),
+                   Anchor(anchorNs: end, reanchored: false))
+    XCTAssertEqual(SessionTimeline.nextAnchor(scheduledEndNs: end, nowNs: end + 251 * ms),
+                   Anchor(anchorNs: end + 251 * ms, reanchored: true))
+  }
+
+  func testBeatIndexZeroBasedAndClamped() {
+    XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: 0, intervalNs: s, beats: 3), 0)
+    XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: 999 * ms, intervalNs: s, beats: 3), 0)
+    XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: s, intervalNs: s, beats: 3), 1)
+    XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: 2_999 * ms, intervalNs: s, beats: 3), 2)
+    XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: 10 * s, intervalNs: s, beats: 3), 2)
+    XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: 500_000_000, intervalNs: 0, beats: 0), 0)
+    XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: 500_000_000, intervalNs: 1_000_000_000, beats: 0), 0)
+  }
+
+  /// AC-4.6: anchoring each segment on the previous scheduled end never drifts.
+  func testChainedAnchorsOverTwentyRepsDoNotDrift() {
+    let intervalMs = 800
+    let beats = [1, 2]
+    var anchor = start
+    for _ in 0..<20 {
+      for b in beats {
+        let endNs = anchor + UInt64(SessionTimeline.phaseDurationMs(beatIntervalMs: intervalMs, beatCount: b)) * ms
+        // Handler runs a little late each time; lateness must not accumulate.
+        let next = SessionTimeline.nextAnchor(scheduledEndNs: endNs, nowNs: endNs + 37 * ms)
+        XCTAssertFalse(next.reanchored)
+        anchor = next.anchorNs
+      }
+    }
+    let repNs = UInt64(intervalMs * 3) * ms
+    XCTAssertEqual(anchor, start + 20 * repNs)
+  }
+
+  // MARK: TC-9 validatePlan
+
+  private func bicepPlan() -> [String: Any] {
+    [
+      "beatIntervalSeconds": NSNumber(value: 1.0),
+      "countdownSeconds": NSNumber(value: 5),
+      "transitionIntervalSeconds": NSNumber(value: 1.0),
+      "breathingCueEnabled": true,
+      "reminderEnabled": true,
+      "reminderVoiceText": "팔을 내리고 들어올릴 준비를 하세요",
+      "isPreview": false,
+      "phases": [
+        ["id": "active", "type": "active", "displayName": "팔 접기", "beatCount": NSNumber(value: 1),
+         "breathingCue": "exhale", "metronomeTickSource": "tick_active", "completesRep": false],
+        ["id": "return", "type": "returnMovement", "displayName": "팔 내리기",
+         "beatCount": NSNumber(value: 2), "breathingCue": "inhale",
+         "metronomeTickSource": "tick_return", "completesRep": true],
+      ] as [[String: Any]],
+    ]
+  }
+
+  private func plan(_ key: String, _ value: Any?) -> [String: Any] {
+    var map = bicepPlan()
+    map[key] = value
+    return map
+  }
+
+  private func planWithFirstBeatCount(_ value: Any?) -> [String: Any] {
+    var map = bicepPlan()
+    var phases = map["phases"] as! [[String: Any]]
+    phases[0]["beatCount"] = value
+    map["phases"] = phases
+    return map
+  }
+
+  private func rejection(_ map: [String: Any]) -> PlanRejection? {
+    if case .failure(let r) = SessionTimeline.validatePlan(map) { return r }
+    return nil
+  }
+
+  private func decoded(_ map: [String: Any]) -> DecodedPlan? {
+    try? SessionTimeline.validatePlan(map).get()
+  }
+
+  func testTC9_acceptsBicepWireMap() {
+    let expected = DecodedPlan(
+      beatIntervalMs: 1000, countdownSeconds: 5, transitionMs: 1000,
+      phases: [
+        WorkoutPhase(id: "active", type: .active, displayName: "팔 접기", beatCount: 1,
+                     breathingCue: .exhale, metronomeTickSource: "tick_active", completesRep: false),
+        WorkoutPhase(id: "return", type: .returnMovement, displayName: "팔 내리기", beatCount: 2,
+                     breathingCue: .inhale, metronomeTickSource: "tick_return", completesRep: true),
+      ],
+      breathingCueEnabled: true, reminderEnabled: true,
+      reminderVoiceText: "팔을 내리고 들어올릴 준비를 하세요", isPreview: false)
+    XCTAssertEqual(SessionTimeline.validatePlan(bicepPlan()), .success(expected))
+  }
+
+  func testTC9_rejectsBadInterval() {
+    XCTAssertEqual(rejection(plan("beatIntervalSeconds", NSNumber(value: 0))), .invalid("beatIntervalSeconds"))
+    XCTAssertEqual(rejection(plan("beatIntervalSeconds", NSNumber(value: -1))), .invalid("beatIntervalSeconds"))
+    XCTAssertEqual(rejection(plan("beatIntervalSeconds", NSNumber(value: Double.nan))), .invalid("beatIntervalSeconds"))
+    XCTAssertEqual(rejection(plan("beatIntervalSeconds", NSNumber(value: Double.infinity))), .invalid("beatIntervalSeconds"))
+    XCTAssertEqual(rejection(plan("beatIntervalSeconds", nil)), .missing("beatIntervalSeconds"))
+    XCTAssertEqual(rejection(plan("beatIntervalSeconds", true)), .invalid("beatIntervalSeconds"))
+    XCTAssertEqual(rejection(plan("beatIntervalSeconds", "1.0")), .invalid("beatIntervalSeconds"))
+  }
+
+  func testTC9_rejectsBadBeatCount() {
+    XCTAssertEqual(rejection(planWithFirstBeatCount(NSNumber(value: 0))), .invalid("beatCount"))
+    XCTAssertEqual(rejection(planWithFirstBeatCount(nil)), .missing("beatCount"))
+    XCTAssertEqual(rejection(planWithFirstBeatCount(NSNumber(value: 1.7))), .invalid("beatCount"))
+    XCTAssertEqual(rejection(planWithFirstBeatCount(true)), .invalid("beatCount"))
+  }
+
+  func testTC9_rejectsBadCountdown() {
+    XCTAssertEqual(rejection(plan("countdownSeconds", NSNumber(value: -1))), .invalid("countdownSeconds"))
+    XCTAssertEqual(rejection(plan("countdownSeconds", NSNumber(value: 2.5))), .invalid("countdownSeconds"))
+  }
+
+  func testTC9_rejectsMissingOrEmptyPhases() {
+    XCTAssertEqual(rejection(plan("phases", nil)), .missing("phases"))
+    XCTAssertEqual(rejection(plan("phases", [[String: Any]]())), .missing("phases"))
+  }
+
+  func testTC9_rejectsBadTransition() {
+    XCTAssertEqual(rejection(plan("transitionIntervalSeconds", NSNumber(value: 0))),
+                   .invalid("transitionIntervalSeconds"))
+    XCTAssertEqual(rejection(plan("transitionIntervalSeconds", NSNumber(value: Double.nan))),
+                   .invalid("transitionIntervalSeconds"))
+  }
+
+  func testTC9_clampsAndDefaults() {
+    XCTAssertEqual(decoded(plan("beatIntervalSeconds", NSNumber(value: 9.0)))?.beatIntervalMs, 5000)
+    XCTAssertEqual(decoded(plan("beatIntervalSeconds", NSNumber(value: 0.1)))?.beatIntervalMs, 200)
+    XCTAssertEqual(decoded(plan("beatIntervalSeconds", NSNumber(value: 0.7)))?.beatIntervalMs, 700)
+    XCTAssertEqual(decoded(planWithFirstBeatCount(NSNumber(value: 40)))?.phases.first?.beatCount, 16)
+    XCTAssertEqual(decoded(plan("countdownSeconds", NSNumber(value: 99)))?.countdownSeconds, 60)
+    XCTAssertEqual(decoded(plan("countdownSeconds", nil))?.countdownSeconds, 0)
+    XCTAssertEqual(decoded(plan("transitionIntervalSeconds", nil))?.transitionMs, 1000)
+    XCTAssertEqual(decoded(plan("transitionIntervalSeconds", NSNumber(value: 10)))?.transitionMs, 3000)
+    XCTAssertEqual(decoded(plan("breathingCueEnabled", nil))?.breathingCueEnabled, true)
+    XCTAssertEqual(decoded(plan("reminderEnabled", nil))?.reminderEnabled, false)
+    XCTAssertEqual(decoded(plan("reminderVoiceText", NSNull()))?.reminderVoiceText, nil)
+  }
 }
