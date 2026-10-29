@@ -140,3 +140,8 @@ Contents (viewed), top to bottom: `나만의 템포를 / 만들어 보세요.`; 
 - design §11.4 #6: pause/resume in every state, and phone-call interruption (no auto-resume).
 - design §11.4 #7: upgrade install over the old build (old seconds keys dropped, defaults applied).
 - Also not run: §11.4 #1/#2 by-ear tick counts and rep lengths (TC-1/TC-2), on device or on the simulator.
+
+### Finalization re-run
+- `fvm flutter analyze`: No issues found.
+- `fvm flutter test`: All tests passed (+90).
+- Review verdict: APPROVED (review.json).

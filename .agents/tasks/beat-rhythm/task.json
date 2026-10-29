@@ -1,0 +1,7 @@
+{
+  "task_id": "task-beat-rhythm",
+  "task_description": "Replace per-phase seconds with 리듬 간격 (beatIntervalSeconds 0.5–2.0 step 0.1, default 1.0) and per-phase 동작 박자 (beatCount 1–5, per-exercise defaults from spec §8). Native Runtime computes phaseDuration = beatInterval × beatCount on a drift-free segment clock; metronome ticks once per beat; breathing cue is a one-shot independent of phase time. Start flow: Reminder → 1 s transition → 시작 카운트다운 (countdownSeconds 0–15, default 5) → 1 s transition → first phase (no leading transition when reminder OFF; countdown 0 → no numbers, one transition). Squat keeps per-rep breathingPreparation. Stop from any state, pause/resume table, Dart + Native validation, background continuity, foreground resync via requestSnapshot. Implements the APPROVED .agents/tasks/beat-rhythm/design.md.",
+  "status": "completed",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004"],
+  "blocked_reason": null
+}

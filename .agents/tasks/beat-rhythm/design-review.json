@@ -1,0 +1,13 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "NIT",
+      "title": "Cross-reference in §1.7 points 'below' to a rule that appears above",
+      "where": "design.md §1.7, the paragraph after the epoch-conversion code block ('When paused in a start stage ... (phase-timing rule below)')",
+      "fix": "Change '(phase-timing rule below)' to '(phase-timing rule above)'."
+    }
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/beat-rhythm/design-review.md"
+}
