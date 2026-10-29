@@ -54,9 +54,33 @@ class FakeWorkout implements WorkoutPlatform {
   }
 
   int requestSnapshotCalls = 0;
+  bool failRequestSnapshot = false;
 
   @override
-  Future<void> requestSnapshot() async => requestSnapshotCalls++;
+  Future<void> requestSnapshot() async {
+    requestSnapshotCalls++;
+    if (failRequestSnapshot) throw Exception('channel unavailable');
+  }
+}
+
+/// The IconButton behind a −/＋ stepper tooltip.
+IconButton stepperButton(WidgetTester tester, String tooltip) =>
+    tester.widget<IconButton>(
+      find.ancestor(
+        of: find.byTooltip(tooltip),
+        matching: find.byType(IconButton),
+      ),
+    );
+
+Future<FakeWorkout> pumpSettings(
+  WidgetTester tester,
+  ExerciseSessionConfiguration config,
+) async {
+  useTallViewport(tester);
+  final platform = FakeWorkout()..saved = config;
+  await tester.pumpWidget(RepBreathApp(platform: platform));
+  await tester.pumpAndSettle();
+  return platform;
 }
 
 Future<void> tapVisible(WidgetTester tester, String text) async {
@@ -238,6 +262,155 @@ void main() {
     expect(find.text('5박'), findsOneWidget);
     expect(platform.saved.firstPhaseBeatCount, 5);
     expect(platform.saved.secondPhaseBeatCount, 2);
+  });
+
+  testWidgets('bicep settings follow the spec §28 layout order', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+    );
+    for (final value in ['1.0초', '1박', '2박', '5초']) {
+      expect(find.text(value), findsOneWidget, reason: value);
+    }
+    final order = [
+      '운동 리듬',
+      '리듬 간격',
+      '동작 박자',
+      '팔 접기',
+      '팔 내리기',
+      '시작 카운트다운',
+      '리마인더',
+      '호흡 안내',
+    ];
+    final ys = [for (final t in order) tester.getTopLeft(find.text(t)).dy];
+    for (var i = 1; i < ys.length; i++) {
+      expect(ys[i], greaterThan(ys[i - 1]), reason: order[i]);
+    }
+    // Each value sits on its own label's row.
+    double rowY(String text) => tester.getCenter(find.text(text)).dy;
+    expect((rowY('1.0초') - rowY('리듬 간격')).abs(), lessThan(30));
+    expect((rowY('1박') - rowY('팔 접기')).abs(), lessThan(30));
+    expect((rowY('2박') - rowY('팔 내리기')).abs(), lessThan(30));
+    expect((rowY('5초') - rowY('시작 카운트다운')).abs(), lessThan(30));
+    expect(find.textContaining('BPM'), findsNothing);
+    expect(find.textContaining('준비 시간'), findsNothing);
+  });
+
+  testWidgets('stepper buttons are disabled at their bounds', (tester) async {
+    await pumpSettings(
+      tester,
+      ExerciseSessionConfiguration(
+        exerciseId: 'bicepCurl',
+        beatIntervalTenths: 5,
+        phaseBeatCounts: const {'bicepCurl': PhaseBeats(1, 5)},
+        countdownSeconds: 0,
+      ),
+    );
+    expect(stepperButton(tester, '리듬 간격 줄이기').onPressed, isNull);
+    expect(stepperButton(tester, '리듬 간격 늘리기').onPressed, isNotNull);
+    expect(stepperButton(tester, '팔 접기 박자 줄이기').onPressed, isNull);
+    expect(stepperButton(tester, '팔 접기 박자 늘리기').onPressed, isNotNull);
+    expect(stepperButton(tester, '팔 내리기 박자 늘리기').onPressed, isNull);
+    expect(stepperButton(tester, '팔 내리기 박자 줄이기').onPressed, isNotNull);
+    expect(stepperButton(tester, '시작 카운트다운 줄이기').onPressed, isNull);
+    expect(stepperButton(tester, '시작 카운트다운 늘리기').onPressed, isNotNull);
+  });
+
+  testWidgets('upper bounds disable ＋ for interval and countdown', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      ExerciseSessionConfiguration(
+        exerciseId: 'bicepCurl',
+        beatIntervalTenths: 20,
+        countdownSeconds: 15,
+      ),
+    );
+    expect(find.text('2.0초'), findsOneWidget);
+    expect(find.text('15초'), findsOneWidget);
+    expect(stepperButton(tester, '리듬 간격 늘리기').onPressed, isNull);
+    expect(stepperButton(tester, '리듬 간격 줄이기').onPressed, isNotNull);
+    expect(stepperButton(tester, '시작 카운트다운 늘리기').onPressed, isNull);
+    expect(stepperButton(tester, '시작 카운트다운 줄이기').onPressed, isNotNull);
+  });
+
+  testWidgets('rhythm interval steps by 0.1 s and reaches the plan', (
+    tester,
+  ) async {
+    final platform = await pumpSettings(
+      tester,
+      ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+    );
+    expect(find.text('1.0초'), findsOneWidget);
+    final plus = find.byTooltip('리듬 간격 늘리기');
+    await tester.ensureVisible(plus);
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('1.5초'), findsOneWidget);
+    expect(platform.saved.beatIntervalTenths, 15);
+    await tapVisible(tester, '운동 시작');
+    expect(platform.lastPlan!.beatIntervalSeconds, 1.5);
+  });
+
+  testWidgets('stepper rows expose label + value semantics', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpSettings(
+      tester,
+      ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+    );
+    expect(find.bySemanticsLabel('리듬 간격 1.0초'), findsOneWidget);
+    expect(find.bySemanticsLabel('팔 접기 1박'), findsOneWidget);
+    expect(find.bySemanticsLabel('팔 내리기 2박'), findsOneWidget);
+    expect(find.bySemanticsLabel('시작 카운트다운 5초'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('foreground resume requests and renders the native snapshot', (
+    tester,
+  ) async {
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(platform.requestSnapshotCalls, 1);
+    // Native answers with its live position; Flutter shows it verbatim.
+    platform.snapshot.value = const SessionSnapshot(
+      state: SessionState.secondPhase,
+      repCount: 8,
+      currentPhaseLabel: '팔 내리기',
+      currentPhaseId: 'return',
+      currentPhaseType: PhaseType.returnMovement,
+      currentBeat: 2,
+      beatTotal: 3,
+      phaseDurationMs: 3000,
+      phaseRemainingMs: 1500,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('8'), findsOneWidget);
+    expect(find.text('팔 내리기'), findsOneWidget);
+    expect(find.text('2 / 3박'), findsOneWidget);
+  });
+
+  testWidgets('a failing requestSnapshot on resume is swallowed', (
+    tester,
+  ) async {
+    final platform = FakeWorkout()..failRequestSnapshot = true;
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(platform.requestSnapshotCalls, 1);
+    expect(tester.takeException(), isNull);
+    expect(find.text('운동 시작'), findsOneWidget);
+    expect(find.text('일시정지'), findsNothing);
   });
 
   testWidgets('audio failure returns to setup and allows a retry', (

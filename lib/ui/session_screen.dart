@@ -27,6 +27,7 @@ class RepSessionScreen extends StatelessWidget {
   bool get _paused => _state == SessionState.paused;
   bool get _reminder => _state == SessionState.reminder;
   bool get _countdown => _state == SessionState.countdown;
+  bool get _transition => _state == SessionState.transition;
   bool get _unsupported => _state == SessionState.unsupported;
   bool get _error => _state == SessionState.error;
 
@@ -47,7 +48,7 @@ class RepSessionScreen extends StatelessWidget {
   /// *model*. Do not mistake these names for the old phase strings surviving.
   String get _assetState {
     if (_paused) return 'paused';
-    if (_countdown || _reminder) return 'preparation';
+    if (_countdown || _reminder || _transition) return 'preparation';
     return snapshot.currentPhaseType == PhaseType.returnMovement
         ? 'release'
         : 'contraction';
@@ -86,7 +87,7 @@ class RepSessionScreen extends StatelessWidget {
                 'release' => 472.0,
                 _ => 404.0,
               };
-              final highCtx = _countdown || _reminder || _paused;
+              final highCtx = _countdown || _reminder || _transition || _paused;
               return Stack(
                 clipBehavior: Clip.hardEdge,
                 children: [
@@ -176,6 +177,24 @@ class RepSessionScreen extends StatelessWidget {
         showNumber: false,
       );
     }
+    if (_transition) {
+      // Native-owned pause between start stages (spec §13). Helper copy
+      // depends on which stage follows; no number and no ring.
+      final helper = snapshot.transitionType == TransitionType.afterReminder
+          ? '곧 카운트다운을 시작해요'
+          : '곧 시작해요';
+      return _PhaseLayout(
+        width: width,
+        dotAsset: null,
+        label: exerciseName ?? '운동',
+        labelColor: RepTheme.accent,
+        value: '',
+        semanticsLabel: helper,
+        unit: '',
+        helper: helper,
+        showNumber: false,
+      );
+    }
     if (_countdown) {
       final remaining = snapshot.countdownRemaining;
       return _PhaseLayout(
@@ -199,11 +218,10 @@ class RepSessionScreen extends StatelessWidget {
         semanticsLabel: '안내 횟수 ${snapshot.repCount}회',
         unit: '회',
         helper: '호흡을 고르고 준비하세요',
-        showRing: true,
+        showRing: snapshot.phaseDurationMs > 0,
         ringActive: false,
         ringReversed: snapshot.currentPhaseType == PhaseType.returnMovement,
-        ringPhaseKey:
-            '${_state.name}-${snapshot.repCount}-${snapshot.currentPhaseType?.name}',
+        ringPhaseKey: _ringKey,
         ringDuration: _ringDuration,
       );
     }
@@ -225,17 +243,34 @@ class RepSessionScreen extends StatelessWidget {
       semanticsLabel: '안내 횟수 ${snapshot.repCount}회',
       unit: '회',
       helper: '$label에 맞춰 호흡하세요',
-      showRing: true,
+      beat: snapshot.beatTotal > 0
+          ? (current: snapshot.currentBeat, total: snapshot.beatTotal)
+          : null,
+      // phaseDurationMs == 0 means native sent no phase timing: no ring.
+      showRing: snapshot.phaseDurationMs > 0,
       ringActive: ringActive,
       ringReversed: reversed,
-      ringPhaseKey:
-          '${_state.name}-${snapshot.repCount}-${snapshot.currentPhaseType?.name}',
+      ringPhaseKey: _ringKey,
       ringDuration: _ringDuration,
+      ringInitialProgress: _ringInitialProgress,
     );
   }
 
+  // Restart key: a new rep, state or phase restarts the ring. currentBeat is
+  // deliberately excluded so per-beat snapshots don't restart it.
+  String get _ringKey =>
+      '${_state.name}-${snapshot.repCount}-${snapshot.currentPhaseId}';
+
   Duration get _ringDuration =>
       Duration(milliseconds: snapshot.phaseDurationMs.clamp(100, 80000));
+
+  /// Where the ring starts, from native's remaining time — so a foreground
+  /// resync resumes mid-phase. No Dart timer estimates position.
+  double get _ringInitialProgress {
+    final duration = snapshot.phaseDurationMs;
+    if (duration <= 0) return 0;
+    return (1 - snapshot.phaseRemainingMs / duration).clamp(0.0, 1.0);
+  }
 }
 
 /// A terminal message card (no retry) shown for `unsupported` — a permanently
@@ -337,6 +372,8 @@ class _PhaseLayout extends StatelessWidget {
     this.ringReversed = false,
     this.ringPhaseKey = '',
     this.ringDuration = Duration.zero,
+    this.ringInitialProgress = 0,
+    this.beat,
   });
 
   final double width;
@@ -357,6 +394,9 @@ class _PhaseLayout extends StatelessWidget {
   final bool ringReversed;
   final String ringPhaseKey;
   final Duration ringDuration;
+  final double ringInitialProgress;
+  // Native's current beat within the phase; null hides the indicator.
+  final ({int current, int total})? beat;
 
   @override
   Widget build(BuildContext context) {
@@ -412,6 +452,7 @@ class _PhaseLayout extends StatelessWidget {
                   reversed: ringReversed,
                   phaseKey: ringPhaseKey,
                   duration: ringDuration,
+                  initialProgress: ringInitialProgress,
                 ),
               ),
             ),
@@ -468,6 +509,24 @@ class _PhaseLayout extends StatelessWidget {
             const SizedBox(height: 32),
           ] else
             const SizedBox(height: 28),
+          if (beat case final beat?) ...[
+            Semantics(
+              label: '${beat.total}박 중 ${beat.current}박째',
+              excludeSemantics: true,
+              child: Text(
+                '${beat.current} / ${beat.total}박',
+                key: const ValueKey('beat-indicator'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: RepTheme.muted,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 22),
             child: Text(
@@ -484,7 +543,7 @@ class _PhaseLayout extends StatelessWidget {
 
 /// Thin circular progress ring wrapping the phase number for the active
 /// phases. Owns its own [AnimationController] so the session screen can stay
-/// stateless. Restarts from 0% whenever a new active [phaseKey] arrives and
+/// stateless. Restarts from [initialProgress] whenever a new active [phaseKey] arrives and
 /// shows only the track while inactive (countdown, pause, reminder).
 class _PhaseProgressRing extends StatefulWidget {
   const _PhaseProgressRing({
@@ -492,6 +551,7 @@ class _PhaseProgressRing extends StatefulWidget {
     required this.phaseKey,
     required this.duration,
     this.reversed = false,
+    this.initialProgress = 0,
   });
 
   final bool active;
@@ -499,6 +559,8 @@ class _PhaseProgressRing extends StatefulWidget {
   final bool reversed;
   final String phaseKey;
   final Duration duration;
+  // 0..1 start point (mid-phase after a foreground resync).
+  final double initialProgress;
 
   @override
   State<_PhaseProgressRing> createState() => _PhaseProgressRingState();
@@ -518,7 +580,7 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
       _controller
         ..duration = widget.duration
         ..reset()
-        ..forward();
+        ..forward(from: widget.initialProgress);
     }
   }
 
@@ -530,7 +592,7 @@ class _PhaseProgressRingState extends State<_PhaseProgressRing>
       _controller
         ..duration = widget.duration
         ..reset()
-        ..forward();
+        ..forward(from: widget.initialProgress);
     } else if (!widget.active) {
       _controller.stop();
     }

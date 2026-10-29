@@ -111,6 +111,47 @@ void main() {
     expect(topFadeOpacity(tester), 0);
   });
 
+  testWidgets(
+    'TC-10: every exercise shows its phase labels and default beats',
+    (tester) async {
+      useTallViewport(tester);
+      final handle = tester.ensureSemantics();
+      for (final exercise in ExerciseRepository.items) {
+        final platform = FakeWorkout()
+          ..saved = ExerciseSessionConfiguration(exerciseId: exercise.id);
+        // A fresh key per exercise so the app reloads the saved config.
+        await tester.pumpWidget(
+          RepBreathApp(key: ValueKey(exercise.id), platform: platform),
+        );
+        await tester.pumpAndSettle();
+        final beats = exercise.defaultBeats;
+        expect(find.text(exercise.firstPhaseLabel), findsOneWidget);
+        expect(find.text(exercise.secondPhaseLabel), findsOneWidget);
+        expect(
+          find.bySemanticsLabel('${exercise.firstPhaseLabel} ${beats.first}박'),
+          findsOneWidget,
+          reason: exercise.id,
+        );
+        expect(
+          find.bySemanticsLabel(
+            '${exercise.secondPhaseLabel} ${beats.second}박',
+          ),
+          findsOneWidget,
+          reason: exercise.id,
+        );
+        expect(find.textContaining('BPM'), findsNothing);
+      }
+      // Spec §29: squat 내려가기 3박 / 올라오기 1박.
+      final squat = ExerciseRepository.byId('squat');
+      expect(squat.firstPhaseLabel, '내려가기');
+      expect(squat.secondPhaseLabel, '올라오기');
+      expect(squat.defaultBeats, const PhaseBeats(3, 1));
+      expect(find.text('3박'), findsOneWidget);
+      expect(find.text('1박'), findsOneWidget);
+      handle.dispose();
+    },
+  );
+
   testWidgets('the start button stays fully visible above the list', (
     tester,
   ) async {

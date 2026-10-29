@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -39,6 +41,7 @@ class WorkoutHome extends StatefulWidget {
 /// rather than the settings screen (design §5.4).
 const _workoutStates = {
   SessionState.reminder,
+  SessionState.transition,
   SessionState.countdown,
   SessionState.breathingPreparation,
   SessionState.firstPhase,
@@ -47,7 +50,7 @@ const _workoutStates = {
   SessionState.paused,
 };
 
-class _WorkoutHomeState extends State<WorkoutHome> {
+class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
   ExerciseSessionConfiguration _config = ExerciseSessionConfiguration();
   bool _loading = true;
   bool _busy = false;
@@ -57,14 +60,25 @@ class _WorkoutHomeState extends State<WorkoutHome> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.platform.snapshot.addListener(_onSnapshot);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.platform.snapshot.removeListener(_onSnapshot);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Native is the source of truth (spec §32); errors are ignored — the next
+      // event corrects the UI.
+      unawaited(widget.platform.requestSnapshot().catchError((Object _) {}));
+    }
   }
 
   SessionSnapshot get _snapshot => widget.platform.snapshot.value;

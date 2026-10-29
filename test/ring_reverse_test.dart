@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rep_breath/exercise.dart';
 import 'package:rep_breath/main.dart';
 import 'package:rep_breath/session_plan.dart';
+import 'package:rep_breath/ui/session_screen.dart';
 import 'package:rep_breath/workout.dart';
 
 class FakeWorkout implements WorkoutPlatform {
@@ -117,5 +118,104 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(ringProgress(tester), 0);
+  });
+
+  Future<void> pumpSession(WidgetTester tester, SessionSnapshot snap) =>
+      tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RepSessionScreen(
+              snapshot: snap,
+              busy: false,
+              exerciseName: '바이셉 컬',
+              onPauseOrResume: () {},
+              onStop: () {},
+            ),
+          ),
+        ),
+      );
+
+  testWidgets('a 500 ms phase shows an animating ring and the beat line', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await pumpSession(
+      tester,
+      const SessionSnapshot(
+        state: SessionState.secondPhase,
+        repCount: 3,
+        currentPhaseLabel: '팔 내리기',
+        currentPhaseId: 'return',
+        currentPhaseType: PhaseType.returnMovement,
+        currentBeat: 2,
+        beatTotal: 3,
+        phaseDurationMs: 500,
+        phaseRemainingMs: 500,
+      ),
+    );
+    expect(find.byKey(const ValueKey('phase-progress-ring')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(ringProgress(tester), closeTo(0.5, 0.05));
+    expect(find.byKey(const ValueKey('beat-indicator')), findsOneWidget);
+    expect(find.text('2 / 3박'), findsOneWidget);
+    expect(find.bySemanticsLabel('3박 중 2박째'), findsOneWidget);
+    await tester.pumpAndSettle();
+    handle.dispose();
+  });
+
+  testWidgets('no ring when phaseDurationMs is 0, no beat line without beats', (
+    tester,
+  ) async {
+    await pumpSession(
+      tester,
+      const SessionSnapshot(
+        state: SessionState.firstPhase,
+        currentPhaseLabel: '팔 접기',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);
+    expect(find.byKey(const ValueKey('beat-indicator')), findsNothing);
+  });
+
+  testWidgets('resync snapshot starts the ring mid-phase', (tester) async {
+    await pumpSession(
+      tester,
+      const SessionSnapshot(
+        state: SessionState.secondPhase,
+        repCount: 8,
+        currentPhaseLabel: '팔 내리기',
+        currentPhaseId: 'return',
+        currentPhaseType: PhaseType.returnMovement,
+        currentBeat: 2,
+        beatTotal: 3,
+        phaseDurationMs: 3000,
+        phaseRemainingMs: 1500,
+      ),
+    );
+    expect(ringProgress(tester), closeTo(0.5, 0.05));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a per-beat snapshot does not restart the ring', (tester) async {
+    SessionSnapshot beat(int n, int remaining) => SessionSnapshot(
+      state: SessionState.secondPhase,
+      repCount: 1,
+      currentPhaseLabel: '팔 내리기',
+      currentPhaseId: 'return',
+      currentPhaseType: PhaseType.returnMovement,
+      currentBeat: n,
+      beatTotal: 2,
+      phaseDurationMs: 2000,
+      phaseRemainingMs: remaining,
+    );
+    await pumpSession(tester, beat(1, 2000));
+    await tester.pump(const Duration(milliseconds: 1200));
+    final before = ringProgress(tester);
+    await pumpSession(tester, beat(2, 1000));
+    await tester.pump();
+    expect(ringProgress(tester), greaterThanOrEqualTo(before));
+    expect(find.text('2 / 2박'), findsOneWidget);
+    await tester.pumpAndSettle();
   });
 }

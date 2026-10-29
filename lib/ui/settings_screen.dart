@@ -106,69 +106,9 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                           letterSpacing: -1.5,
                         ),
                       ),
-                      const SizedBox(height: 24),
-                      const Divider(),
-                      _TimeSetting(
-                        label: '리듬 간격',
-                        hint: '1박의 길이',
-                        tooltip: '리듬 간격',
-                        value: widget.config.beatIntervalTenths,
-                        min: ExerciseSessionConfiguration.beatIntervalMinTenths,
-                        max: ExerciseSessionConfiguration.beatIntervalMaxTenths,
-                        enabled: !widget.busy,
-                        format: (t) => '${(t / 10).toStringAsFixed(1)}초',
-                        onChange: (v) => widget.onChange(
-                          widget.config.copyWith(beatIntervalTenths: v),
-                        ),
-                      ),
-                      _TimeSetting(
-                        label: exercise.firstPhaseLabel,
-                        hint: '동작 박자',
-                        tooltip: '${exercise.firstPhaseLabel} 박자',
-                        value: widget.config.firstPhaseBeatCount,
-                        min: ExerciseSessionConfiguration.beatCountMin,
-                        max: ExerciseSessionConfiguration.beatCountMax,
-                        enabled: !widget.busy,
-                        format: (n) => '$n박',
-                        onChange: (v) => widget.onChange(
-                          widget.config.withPhaseBeats(first: v),
-                        ),
-                      ),
-                      _TimeSetting(
-                        label: exercise.secondPhaseLabel,
-                        hint: '동작 박자',
-                        tooltip: '${exercise.secondPhaseLabel} 박자',
-                        value: widget.config.secondPhaseBeatCount,
-                        min: ExerciseSessionConfiguration.beatCountMin,
-                        max: ExerciseSessionConfiguration.beatCountMax,
-                        enabled: !widget.busy,
-                        format: (n) => '$n박',
-                        onChange: (v) => widget.onChange(
-                          widget.config.withPhaseBeats(second: v),
-                        ),
-                      ),
-                      _TimeSetting(
-                        label: '시작 카운트다운',
-                        hint: '운동 전에 숫자를 세어 드려요',
-                        tooltip: '시작 카운트다운',
-                        value: widget.config.countdownSeconds,
-                        min: ExerciseSessionConfiguration.countdownMin,
-                        max: ExerciseSessionConfiguration.countdownMax,
-                        enabled: !widget.busy,
-                        format: (n) => '$n초',
-                        onChange: (v) => widget.onChange(
-                          widget.config.copyWith(countdownSeconds: v),
-                        ),
-                      ),
                       const SizedBox(height: 30),
-                      const Text(
-                        '운동 선택',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: RepTheme.muted,
-                        ),
-                      ),
+                      // Exercise first: it determines the beat labels below.
+                      const _SectionHeader('운동 선택'),
                       const SizedBox(height: 12),
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -216,16 +156,63 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                         ),
                       ),
                       const SizedBox(height: 30),
-                      _ToggleSetting(
-                        label: '호흡 안내',
-                        helper: '동작이 바뀔 때 들이마시고 내쉬는 타이밍을 알려드려요.',
-                        value: widget.config.breathingCueEnabled,
+                      const _SectionHeader('운동 리듬'),
+                      _StepperSetting(
+                        label: '리듬 간격',
+                        hint: '1박의 길이',
+                        value: widget.config.beatIntervalTenths,
+                        min: ExerciseSessionConfiguration.beatIntervalMinTenths,
+                        max: ExerciseSessionConfiguration.beatIntervalMaxTenths,
                         enabled: !widget.busy,
-                        onChanged: (v) => widget.onChange(
-                          widget.config.copyWith(breathingCueEnabled: v),
+                        format: (t) => '${(t / 10).toStringAsFixed(1)}초',
+                        onChange: (v) => widget.onChange(
+                          widget.config.copyWith(beatIntervalTenths: v),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 30),
+                      const _SectionHeader('동작 박자'),
+                      const SizedBox(height: 6),
+                      const Text(
+                        '각 동작을 몇 박 동안 할지 정해요',
+                        style: TextStyle(fontSize: 11, color: RepTheme.muted),
+                      ),
+                      _StepperSetting(
+                        label: exercise.firstPhaseLabel,
+                        tooltip: '${exercise.firstPhaseLabel} 박자',
+                        value: widget.config.firstPhaseBeatCount,
+                        min: ExerciseSessionConfiguration.beatCountMin,
+                        max: ExerciseSessionConfiguration.beatCountMax,
+                        enabled: !widget.busy,
+                        format: (n) => '$n박',
+                        onChange: (v) => widget.onChange(
+                          widget.config.withPhaseBeats(first: v),
+                        ),
+                      ),
+                      _StepperSetting(
+                        label: exercise.secondPhaseLabel,
+                        tooltip: '${exercise.secondPhaseLabel} 박자',
+                        value: widget.config.secondPhaseBeatCount,
+                        min: ExerciseSessionConfiguration.beatCountMin,
+                        max: ExerciseSessionConfiguration.beatCountMax,
+                        enabled: !widget.busy,
+                        format: (n) => '$n박',
+                        onChange: (v) => widget.onChange(
+                          widget.config.withPhaseBeats(second: v),
+                        ),
+                      ),
+                      _StepperSetting(
+                        label: '시작 카운트다운',
+                        hint: '운동 전에 숫자를 세어 드려요',
+                        value: widget.config.countdownSeconds,
+                        min: ExerciseSessionConfiguration.countdownMin,
+                        max: ExerciseSessionConfiguration.countdownMax,
+                        enabled: !widget.busy,
+                        format: (n) => '$n초',
+                        onChange: (v) => widget.onChange(
+                          widget.config.copyWith(countdownSeconds: v),
+                        ),
+                      ),
+                      const SizedBox(height: 30),
                       _ToggleSetting(
                         label: '리마인더',
                         helper: '세트를 시작하기 전에 자세 안내를 들려드려요.',
@@ -233,6 +220,16 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                         enabled: !widget.busy,
                         onChanged: (v) => widget.onChange(
                           widget.config.copyWith(reminderEnabled: v),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _ToggleSetting(
+                        label: '호흡 안내',
+                        helper: '동작이 바뀔 때 들이마시고 내쉬는 타이밍을 알려드려요.',
+                        value: widget.config.breathingCueEnabled,
+                        enabled: !widget.busy,
+                        onChanged: (v) => widget.onChange(
+                          widget.config.copyWith(breathingCueEnabled: v),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -401,100 +398,143 @@ class _ToggleSetting extends StatelessWidget {
   );
 }
 
-class _TimeSetting extends StatelessWidget {
-  const _TimeSetting({
+/// Section caption (운동 선택 / 운동 리듬 / 동작 박자), announced as a header.
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        color: RepTheme.muted,
+      ),
+    ),
+  );
+}
+
+/// An integer −/＋ stepper row. Callers map the int domain to display text via
+/// [format] (e.g. tenths of a second → '1.0초', beats → '2박').
+class _StepperSetting extends StatelessWidget {
+  const _StepperSetting({
     required this.label,
-    required this.hint,
-    required this.tooltip,
     required this.value,
     required this.min,
     required this.max,
     required this.enabled,
     required this.format,
     required this.onChange,
+    this.hint,
+    this.tooltip,
   });
   final String label;
-  final String hint;
-  final String tooltip; // prefix of the −/＋ tooltips, e.g. '리듬 간격'
+  final String? hint;
+  // Prefix of the −/＋ tooltips (defaults to [label]), e.g. '팔 접기 박자'.
+  final String? tooltip;
   final int value;
   final int min;
   final int max;
   final bool enabled;
-  final String Function(int tick) format;
+  final String Function(int value) format;
   final ValueChanged<int> onChange;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: RepTheme.border)),
-    ),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 86),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    hint,
-                    style: const TextStyle(fontSize: 11, color: RepTheme.muted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: RepTheme.panel,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: RepTheme.border),
-              ),
-              child: SizedBox(
-                width: 137,
-                child: Row(
-                  children: [
-                    _step(
-                      '−',
-                      '$tooltip 줄이기',
-                      enabled && value > min ? () => onChange(value - 1) : null,
-                    ),
-                    Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          format(value),
+  Widget build(BuildContext context) {
+    final prefix = tooltip ?? label;
+    return Semantics(
+      container: true,
+      label: '$label ${format(value)}',
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: RepTheme.border)),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 86),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
+                        if (hint != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            hint!,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: RepTheme.muted,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    _step(
-                      '＋',
-                      '$tooltip 늘리기',
-                      enabled && value < max ? () => onChange(value + 1) : null,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 12),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: RepTheme.panel,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: RepTheme.border),
+                  ),
+                  child: SizedBox(
+                    width: 137,
+                    child: Row(
+                      children: [
+                        _step(
+                          '−',
+                          '$prefix 줄이기',
+                          enabled && value > min
+                              ? () => onChange(value - 1)
+                              : null,
+                        ),
+                        Expanded(
+                          child: ExcludeSemantics(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                format(value),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _step(
+                          '＋',
+                          '$prefix 늘리기',
+                          enabled && value < max
+                              ? () => onChange(value + 1)
+                              : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _step(String glyph, String label, VoidCallback? action) => SizedBox(
     width: 44,

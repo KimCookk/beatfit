@@ -145,4 +145,81 @@ void main() {
     expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  Future<void> pumpSession(WidgetTester tester, SessionSnapshot snap) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RepSessionScreen(
+            snapshot: snap,
+            busy: false,
+            exerciseName: '바이셉 컬',
+            onPauseOrResume: () {},
+            onStop: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  final preparationGlow = find.byWidgetPredicate(
+    (w) =>
+        w is Image &&
+        w.image is AssetImage &&
+        (w.image as AssetImage).assetName.endsWith('preparation_glow.png'),
+  );
+
+  for (final (type, helper) in [
+    (TransitionType.afterReminder, '곧 카운트다운을 시작해요'),
+    (TransitionType.beforeWorkout, '곧 시작해요'),
+    (null, '곧 시작해요'),
+  ]) {
+    testWidgets('transition ($type) shows "$helper" with no ring or number', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpSession(
+        tester,
+        SessionSnapshot(state: SessionState.transition, transitionType: type),
+      );
+      expect(find.text('바이셉 컬'), findsOneWidget);
+      expect(find.text(helper), findsOneWidget);
+      expect(find.bySemanticsLabel(helper), findsWidgets);
+      expect(find.byKey(const ValueKey('workout-count')), findsNothing);
+      expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);
+      expect(find.byKey(const ValueKey('beat-indicator')), findsNothing);
+      expect(preparationGlow, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+    });
+  }
+
+  testWidgets('countdown shows native countdownRemaining', (tester) async {
+    await pumpSession(
+      tester,
+      const SessionSnapshot(
+        state: SessionState.countdown,
+        countdownRemaining: 4,
+      ),
+    );
+    expect(find.text('4'), findsOneWidget);
+    expect(find.text('초 후 시작'), findsOneWidget);
+    expect(preparationGlow, findsOneWidget);
+    expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);
+  });
+
+  testWidgets('transition keeps the app in the workout view', (tester) async {
+    useTallViewport(tester);
+    final platform = FakeWorkout();
+    await tester.pumpWidget(RepBreathApp(platform: platform));
+    await tester.pumpAndSettle();
+    platform.snapshot.value = const SessionSnapshot(
+      state: SessionState.transition,
+      transitionType: TransitionType.beforeWorkout,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('곧 시작해요'), findsOneWidget);
+    expect(find.text('일시정지'), findsOneWidget);
+  });
 }
