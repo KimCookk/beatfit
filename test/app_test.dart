@@ -191,6 +191,17 @@ void main() {
     expect(find.text('체스트 프레스'), findsOneWidget);
     expect(find.text('자세를 준비하세요'), findsOneWidget);
     expect(find.byKey(const ValueKey('workout-count')), findsNothing);
+    expect(find.byKey(const ValueKey('reminder-cue-text')), findsNothing);
+    // Native echoes the cue it is speaking; the screen shows it.
+    platform.snapshot.value = const SessionSnapshot(
+      state: SessionState.reminder,
+      reminderCueIndex: 0,
+      reminderCueCount: 3,
+      reminderCueText: '등을 패드에 붙이고, 귀와 어깨 사이를 멀게 만들어주세요.',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('등을 패드에 붙이고, 귀와 어깨 사이를 멀게 만들어주세요.'), findsOneWidget);
+    expect(find.text('1 / 3'), findsOneWidget);
   });
 
   testWidgets('completed renders identically to stopped (returns to setup)', (

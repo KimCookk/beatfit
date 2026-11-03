@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rep_breath/exercise.dart';
 import 'package:rep_breath/main.dart';
@@ -144,6 +145,77 @@ void main() {
     expect(find.byKey(const ValueKey('workout-count')), findsNothing);
     expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  group('reminder cue body (exercise-reminders design §6.2)', () {
+    const cue = '손목과 팔꿈치가 밀어내는 방향으로 자연스럽게 이어지게 해주세요.';
+    const cueSnapshot = SessionSnapshot(
+      state: SessionState.reminder,
+      reminderCueIndex: 1,
+      reminderCueCount: 3,
+      reminderCueText: cue,
+    );
+
+    Future<void> pumpCue(WidgetTester tester, {double scale = 1.0}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Scaffold(
+              body: RepSessionScreen(
+                snapshot: cueSnapshot,
+                busy: false,
+                exerciseName: '체스트 프레스',
+                onPauseOrResume: () {},
+                onStop: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('renders the current cue and its n / N position', (
+      tester,
+    ) async {
+      await pumpCue(tester);
+      final text = tester.widget<Text>(
+        find.byKey(const ValueKey('reminder-cue-text')),
+      );
+      expect(text.data, cue);
+      final indicator = tester.widget<Text>(
+        find.byKey(const ValueKey('reminder-cue-indicator')),
+      );
+      expect(indicator.data, '2 / 3');
+      expect(find.text('체스트 프레스'), findsOneWidget);
+      expect(find.text('자세를 준비하세요'), findsOneWidget);
+      expect(find.byKey(const ValueKey('workout-count')), findsNothing);
+      expect(find.byKey(const ValueKey('phase-progress-ring')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('large text (2.0) does not overflow', (tester) async {
+      await pumpCue(tester, scale: 2.0);
+      expect(find.byKey(const ValueKey('reminder-cue-text')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('cue text is not a live region (no double voice)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpCue(tester);
+      SemanticsNode? node = tester.getSemantics(
+        find.byKey(const ValueKey('reminder-cue-text')),
+      );
+      expect(node.label, contains(cue));
+      while (node != null) {
+        expect(node.getSemanticsData().flagsCollection.isLiveRegion, isFalse);
+        node = node.parent;
+      }
+      handle.dispose();
+    });
   });
 
   Future<void> pumpSession(WidgetTester tester, SessionSnapshot snap) async {

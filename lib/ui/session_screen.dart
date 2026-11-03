@@ -158,6 +158,53 @@ class RepSessionScreen extends StatelessWidget {
     );
   }
 
+  /// The cue native is speaking now, plus its `n / N` position. No live
+  /// region: native TTS already speaks the sentence (no double voice).
+  Widget _reminderCueBody(String cue) {
+    final index = snapshot.reminderCueIndex;
+    final count = snapshot.reminderCueCount;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Semantics(
+            container: true,
+            child: Text(
+              cue,
+              key: const ValueKey('reminder-cue-text'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+                color: RepTheme.foreground,
+              ),
+            ),
+          ),
+          if (count > 0) ...[
+            const SizedBox(height: 12),
+            Semantics(
+              label: '$count개 중 ${index + 1}번째 안내',
+              excludeSemantics: true,
+              child: Text(
+                '${index + 1} / $count',
+                key: const ValueKey('reminder-cue-indicator'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: RepTheme.muted,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// Shared layout for every phase: a top label row, one large tabular number,
   /// and a bottom helper line. reminder, countdown, the active phases and the
   /// paused state differ only in label text/colour, the counted value, the
@@ -165,7 +212,9 @@ class RepSessionScreen extends StatelessWidget {
   Widget _phaseView(double width) {
     if (_reminder) {
       final name = exerciseName ?? '안내';
+      final cue = snapshot.reminderCueText;
       return _PhaseLayout(
+        body: cue == null || cue.isEmpty ? null : _reminderCueBody(cue),
         width: width,
         dotAsset: null,
         label: name,
@@ -374,6 +423,7 @@ class _PhaseLayout extends StatelessWidget {
     this.ringDuration = Duration.zero,
     this.ringInitialProgress = 0,
     this.beat,
+    this.body,
   });
 
   final double width;
@@ -397,6 +447,9 @@ class _PhaseLayout extends StatelessWidget {
   final double ringInitialProgress;
   // Native's current beat within the phase; null hides the indicator.
   final ({int current, int total})? beat;
+  // Optional content between the label and helper when [showNumber] is false
+  // (the reminder's current cue). Null keeps the plain spacing.
+  final Widget? body;
 
   @override
   Widget build(BuildContext context) {
@@ -507,6 +560,10 @@ class _PhaseLayout extends StatelessWidget {
             const SizedBox(height: 36),
             number,
             const SizedBox(height: 32),
+          ] else if (body case final body?) ...[
+            const SizedBox(height: 28),
+            body,
+            const SizedBox(height: 20),
           ] else
             const SizedBox(height: 28),
           if (beat case final beat?) ...[
