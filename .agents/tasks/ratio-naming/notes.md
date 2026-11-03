@@ -67,4 +67,5 @@ Korean rep-count words (하나, 둘…) untouched.
 
 ## Commit
 
-See the git log on main: `feat: rename 박/박자 wording to 비율 and add ratio summary`.
+`89e26bc` on main: `feat: rename 박/박자 wording to 비율 and add ratio summary`
+(this hash note was added in a follow-up docs commit).
