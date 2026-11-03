@@ -387,3 +387,15 @@ Depends on F1–F5.
 - Between F2 and F4 the Dart and native sides disagree on the reminder key (native ignores it); every
   commit still builds and tests green, and only the final state is shipped.
 - `test/app_test.dart` is only touched if it already covers the reminder state (design lists it as optional).
+
+## Completion status
+- **COMPLETED** on 2026-11-03. Review verdict: **APPROVED** (`review.json` / `review.md`, 3 non-blocking findings).
+- Feature commits on `main` (`8ed7189..HEAD`, not pushed):
+  - `d2334d1` feat: add ReminderCue model and verbatim spec reminder cues per exercise
+  - `14adfb0` feat: ship ordered reminderMessages in SessionPlan and decode reminder cue snapshot fields
+  - `0948dbb` feat(ios): add ReminderSpeaker, StageTicket and reminder watchdog primitives with XCTests
+  - `7999c17` feat(ios): play reminder cues as queued utterances and complete on last didFinish
+  - `0e7b18c` feat: show current reminder cue and progress on the session screen
+  - `4fea252` chore: exercise-reminders verification record
+- Still open: V9 on a real iPhone — spec case 36 (screen lock / background during reminder) and all
+  audible checks (#31 timing, #35 on device, squat flow, no watchdog log) are **MANUAL — NOT RUN**.

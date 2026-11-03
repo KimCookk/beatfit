@@ -100,3 +100,7 @@ comment in `AppDelegate.swift`.
 - **#36 screen locked / background during the reminder: NOT RUN.**
 - Squat 4 sentences → 숨 참기 준비 → 내려가기 by ear: NOT RUN.
 - Console has no `reminder watchdog fired` on a real device: NOT RUN (only the simulator log was checked, see V8).
+
+## Final status
+- 2026-11-03: review **APPROVED** (`review.json` / `review.md`). Automated checks V1–V8 recorded above.
+- V9 (real iPhone) remains **MANUAL — NOT RUN**, including spec case 36 and all audible checks; run before release.

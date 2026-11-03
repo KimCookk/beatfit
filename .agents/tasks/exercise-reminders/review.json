@@ -1,0 +1,21 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "severity": "non-blocking",
+      "label": "Background reminder flow unverified",
+      "detail": "Spec §38 'Background에서도 Flow 지속' / case 36 has no automated or device evidence (correctly recorded MANUAL — NOT RUN). Run case 36 on a real iPhone before release."
+    },
+    {
+      "severity": "non-blocking",
+      "label": "Engine wiring covered only by harness",
+      "detail": "testStopDuringReminderIgnoresLateCompletion drives ReminderSpeaker + acceptsReminderCallback with a hand-bumped ticket, not the private WorkoutEngine. Confirm case 35 on device (speech stops, no countdown/workout)."
+    },
+    {
+      "severity": "non-blocking",
+      "label": "By-ear checks pending",
+      "detail": "Case 31 timing (1 s gaps, no overlap) and squat 4-cue -> 숨 참기 준비 flow are unmeasured; simulator run only proves stage advance. Do these with the device pass."
+    }
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/exercise-reminders/review.md"
+}
