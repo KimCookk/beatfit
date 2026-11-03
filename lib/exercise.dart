@@ -29,6 +29,27 @@ class ExercisePhase {
   final int? defaultBeatCount;
 }
 
+/// One reminder sentence (spec §26). `id` is stable content identity for a
+/// future pre-recorded/i18n implementation (spec §25); `text` is the exact
+/// Korean sentence spoken and shown. Pure data — no audio knowledge.
+@immutable
+class ReminderCue {
+  const ReminderCue({required this.id, required this.text});
+
+  final String id; // snake_case, e.g. 'lat_pulldown_setup_chest'
+  final String text; // verbatim spec §10–16 sentence
+
+  @override
+  bool operator ==(Object other) =>
+      other is ReminderCue && other.id == id && other.text == text;
+
+  @override
+  int get hashCode => Object.hash(id, text);
+
+  @override
+  String toString() => 'ReminderCue($id)';
+}
+
 /// Per-exercise beat counts of the two adjustable phases (design §1.3).
 @immutable
 class PhaseBeats {
@@ -137,12 +158,21 @@ class Exercise {
     required this.name,
     required this.breathingPattern,
     this.reminderText,
+    this.reminders = const <ReminderCue>[],
   });
 
   final String id; // 'chestPress', 'latPulldown', …
   final String name; // Korean display name for settings/session header
   final BreathingPattern breathingPattern;
   final String? reminderText; // Korean reminder voice phrase
+
+  /// Reminder cues in spoken order: 1 자세 세팅, 2 안정 포인트, 3 움직임
+  /// 이미지 Cue, 4 추가 사항 (spec §6). Empty means no reminder content.
+  final List<ReminderCue> reminders;
+
+  /// Cue texts in spoken order; what `buildPlan` ships (spec §24).
+  List<String> get reminderMessages =>
+      List.unmodifiable([for (final c in reminders) c.text]);
 
   /// Action-language label of the first (active) phase, read from the template.
   String get firstPhaseLabel => breathingPattern.firstNonPrepPhase.displayName;
@@ -174,6 +204,20 @@ abstract final class ExerciseRepository {
         secondPhaseBeats: 2,
       ),
       reminderText: '가슴을 펴고 바를 밀어낼 준비를 하세요',
+      reminders: const [
+        ReminderCue(
+          id: 'chest_press_back_on_pad',
+          text: '등을 패드에 붙이고, 귀와 어깨 사이를 멀게 만들어주세요.',
+        ),
+        ReminderCue(
+          id: 'chest_press_wrist_elbow_line',
+          text: '손목과 팔꿈치가 밀어내는 방향으로 자연스럽게 이어지게 해주세요.',
+        ),
+        ReminderCue(
+          id: 'chest_press_elbow_push_wall',
+          text: '손으로 밀기보다 팔꿈치로 앞쪽 벽을 밀어낸다고 생각해주세요.',
+        ),
+      ],
     ),
     Exercise(
       id: 'latPulldown',
@@ -185,6 +229,20 @@ abstract final class ExerciseRepository {
         secondPhaseBeats: 2,
       ),
       reminderText: '바를 잡고 끌어내릴 준비를 하세요',
+      reminders: const [
+        ReminderCue(
+          id: 'lat_pulldown_setup_chest',
+          text: '허벅지를 패드에 고정하고 가슴을 살짝 들어주세요.',
+        ),
+        ReminderCue(
+          id: 'lat_pulldown_shoulders_down',
+          text: '어깨는 으쓱하지 않도록 귀에서 멀리 내려주세요.',
+        ),
+        ReminderCue(
+          id: 'lat_pulldown_elbows_down',
+          text: '손잡이를 당기기보다 팔꿈치를 바닥이나 바지 뒷주머니 쪽으로 끌어내린다고 생각해주세요.',
+        ),
+      ],
     ),
     Exercise(
       id: 'shoulderPress',
@@ -196,6 +254,20 @@ abstract final class ExerciseRepository {
         secondPhaseBeats: 2,
       ),
       reminderText: '어깨를 펴고 위로 밀어올릴 준비를 하세요',
+      reminders: const [
+        ReminderCue(
+          id: 'shoulder_press_brace_core',
+          text: '엉덩이와 등을 패드에 붙이고 배에 힘을 주세요.',
+        ),
+        ReminderCue(
+          id: 'shoulder_press_ribs_down',
+          text: '허리가 과하게 꺾이지 않도록 갈비뼈가 앞으로 들리지 않게 유지해주세요.',
+        ),
+        ReminderCue(
+          id: 'shoulder_press_push_ceiling',
+          text: '덤벨이나 손잡이를 들어 올리기보다 천장을 밀어낸다고 생각해주세요.',
+        ),
+      ],
     ),
     Exercise(
       id: 'legPress',
@@ -207,6 +279,20 @@ abstract final class ExerciseRepository {
         secondPhaseBeats: 2,
       ),
       reminderText: '발을 디디고 밀어낼 준비를 하세요',
+      reminders: const [
+        ReminderCue(
+          id: 'leg_press_hips_on_pad',
+          text: '엉덩이와 허리를 패드에 안정적으로 붙여주세요.',
+        ),
+        ReminderCue(
+          id: 'leg_press_feet_knees',
+          text: '발바닥 전체가 발판에서 떨어지지 않게 하고, 무릎은 발끝 방향으로 움직여주세요.',
+        ),
+        ReminderCue(
+          id: 'leg_press_push_plate',
+          text: '발판을 멀리 보내기보다 발바닥으로 발판을 강하게 밀어낸다고 생각해주세요.',
+        ),
+      ],
     ),
     Exercise(
       id: 'legCurl',
@@ -218,6 +304,20 @@ abstract final class ExerciseRepository {
         secondPhaseBeats: 2,
       ),
       reminderText: '다리를 걸고 접을 준비를 하세요',
+      reminders: const [
+        ReminderCue(
+          id: 'leg_curl_knee_axis',
+          text: '무릎 위치를 머신의 회전축과 맞추고 몸을 패드에 고정해주세요.',
+        ),
+        ReminderCue(
+          id: 'leg_curl_hips_down',
+          text: '다리를 접을 때 허벅지와 엉덩이가 패드에서 들리지 않게 해주세요.',
+        ),
+        ReminderCue(
+          id: 'leg_curl_heels_to_glutes',
+          text: '발로 패드를 당기기보다 뒤꿈치를 엉덩이 쪽으로 가져온다고 생각해주세요.',
+        ),
+      ],
     ),
     Exercise(
       id: 'bicepCurl',
@@ -229,6 +329,20 @@ abstract final class ExerciseRepository {
         secondPhaseBeats: 2,
       ),
       reminderText: '팔을 내리고 들어올릴 준비를 하세요',
+      reminders: const [
+        ReminderCue(
+          id: 'bicep_curl_elbows_fixed',
+          text: '몸통을 세우고 팔꿈치를 몸 옆에 편안하게 고정해주세요.',
+        ),
+        ReminderCue(
+          id: 'bicep_curl_wrist_neutral',
+          text: '손목은 꺾지 않고 팔꿈치가 앞뒤로 움직이지 않게 해주세요.',
+        ),
+        ReminderCue(
+          id: 'bicep_curl_forearm_curl',
+          text: '손으로 무게를 들어 올리기보다 팔꿈치를 접어서 아래팔을 끌어올린다고 생각해주세요.',
+        ),
+      ],
     ),
     Exercise(
       id: 'squat',
@@ -241,6 +355,24 @@ abstract final class ExerciseRepository {
         ascendBeats: 1,
       ),
       reminderText: '숨을 들이마시고 앉을 준비를 하세요',
+      reminders: const [
+        ReminderCue(
+          id: 'squat_foot_pressure',
+          text: '발바닥 전체로 바닥을 단단하게 누르고 서주세요.',
+        ),
+        ReminderCue(
+          id: 'squat_bracing',
+          text: '숨을 들이마시고 배 주변을 단단하게 만들어 몸통을 고정해주세요.',
+        ),
+        ReminderCue(
+          id: 'squat_knee_direction',
+          text: '내려갈 때 무릎은 발끝이 향하는 방향을 따라 움직여주세요.',
+        ),
+        ReminderCue(
+          id: 'squat_head_up',
+          text: '올라올 때 엉덩이를 먼저 들어 올리기보다 머리를 천장 쪽으로 올린다고 생각해주세요.',
+        ),
+      ],
     ),
   ];
 
