@@ -355,6 +355,121 @@ enum SessionTimeline {
   }
 }
 
+/// Identity of the stage a reminder callback was captured for: the engine's session
+/// generation and segment token at capture time (exercise-reminders design §5.2).
+struct StageTicket: Equatable {
+  let generation: UInt64
+  let segment: UInt64
+}
+
+// MARK: Reminder bounds + watchdog (exercise-reminders design §3, §5.3)
+
+extension SessionTimeline {
+  /// Spec max is 4 messages; 2× headroom. Defensive bound, never a content rule.
+  static let reminderMaxMessages = 8
+  /// ≥ 2.5× the longest catalog message; bounds the stall margin below.
+  static let reminderMaxMessageChars = 120
+  /// No speech progress for this long while in the reminder stage = lost callback.
+  static let reminderStallTimeoutNs: UInt64 = 30_000_000_000
+  /// Constant backstop end of the reminder segment. Not derived from the text.
+  static let reminderCeilingMs = 300_000
+
+  /// The ONLY acceptance rule for reminder callbacks (§5.2/§5.4). A callback is honoured only
+  /// if it was captured for the current generation AND the current segment, and the engine
+  /// is still in the reminder stage. Pure: no state, no logging.
+  static func acceptsReminderCallback(_ ticket: StageTicket, current: StageTicket,
+                                      inReminder: Bool) -> Bool {
+    ticket == current && inReminder
+  }
+
+  /// True when more than `reminderStallTimeoutNs` passed since the last speech activity.
+  /// Never traps; false when `nowNs < lastActivityNs`.
+  static func reminderStalled(lastActivityNs: UInt64, nowNs: UInt64) -> Bool {
+    deltaNs(nowNs, lastActivityNs) > Int64(reminderStallTimeoutNs)
+  }
+}
+
+// MARK: - ReminderSpeaker (exercise-reminders design §4)
+
+/// Minimal speech sink the ReminderSpeaker drives. The real implementation is VoiceGuide
+/// (AVSpeechSynthesizer); RunnerTests use a fake. Handles are opaque identities compared with ===.
+protocol ReminderSpeechOutput: AnyObject {
+  /// Flush everything queued or speaking, immediately.
+  func stopImmediately()
+  /// Enqueue ONE utterance after whatever is queued (no pre/post delay) and return its handle.
+  func enqueue(_ text: String) -> AnyObject
+}
+
+struct ReminderCallbacks {
+  let cueStarted: (Int) -> Void   // 0-based index of the message that began speaking
+  let progressed: () -> Void      // any speech progress for a tracked utterance (liveness)
+  let finished: () -> Void        // the LAST message's didFinish — the only completion signal
+}
+
+/// Native counterpart of spec §23 ReminderPlayer. Main-confined. Plays messages back-to-back as
+/// separate utterances with no added delay (spec §8) and reports completion ONLY from the last
+/// utterance's real didFinish (spec §9). No timer, no duration estimate.
+final class ReminderSpeaker {
+  private weak var output: ReminderSpeechOutput?   // VoiceGuide owns self
+  private var handles: [AnyObject] = []
+  private var callbacks: ReminderCallbacks?
+  private(set) var isPlaying = false
+
+  init(output: ReminderSpeechOutput) { self.output = output }
+
+  /// Flushes any earlier playback once, then enqueues every message in order with no stop
+  /// between them. An empty list is a documented no-op (never a completion).
+  func play(_ messages: [String], callbacks: ReminderCallbacks) {
+    stop()
+    guard !messages.isEmpty, let output else { return }
+    handles = messages.map { output.enqueue($0) }
+    self.callbacks = callbacks
+    isPlaying = true
+  }
+
+  /// Clears tracking FIRST, then flushes, so any didCancel/didFinish the flush produces finds
+  /// nothing tracked and is ignored.
+  func stop() {
+    handles = []
+    callbacks = nil
+    isPlaying = false
+    output?.stopImmediately()
+  }
+
+  // Delegate events, already hopped to main by the caller.
+
+  func didStart(_ handle: AnyObject) {
+    guard let i = index(of: handle), let callbacks else { return }
+    callbacks.cueStarted(i)
+    callbacks.progressed()
+  }
+
+  func didProgress(_ handle: AnyObject) {
+    guard index(of: handle) != nil else { return }
+    callbacks?.progressed()
+  }
+
+  func didFinish(_ handle: AnyObject) {
+    guard let i = index(of: handle), let callbacks else { return }
+    guard i == handles.count - 1 else {
+      callbacks.progressed()
+      return
+    }
+    handles = []
+    self.callbacks = nil
+    isPlaying = false
+    callbacks.finished()
+  }
+
+  /// Always ignored: a cancel only follows our own flush (stop, pause, replay, watchdog, or a
+  /// countdown/rep utterance). A spontaneous system cancel is covered by the stall watchdog.
+  func didCancel(_ handle: AnyObject) {}
+
+  private func index(of handle: AnyObject) -> Int? {
+    handles.firstIndex { $0 === handle }
+  }
+}
+
 // MARK: - WorkoutEngine (generic executor + single source of truth)
 
 private let engineLog = OSLog(subsystem: "rep_breath", category: "engine")

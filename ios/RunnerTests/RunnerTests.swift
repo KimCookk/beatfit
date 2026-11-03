@@ -372,3 +372,197 @@ final class SessionTimelineTests: XCTestCase {
     XCTAssertEqual(decoded(plan("reminderVoiceText", NSNull()))?.reminderVoiceText, nil)
   }
 }
+final class FakeSpeechOutput: ReminderSpeechOutput {
+  private(set) var enqueued: [String] = []
+  private(set) var handles: [NSObject] = []
+  private(set) var stopCount = 0
+  func stopImmediately() { stopCount += 1 }
+  func enqueue(_ text: String) -> AnyObject { let h = NSObject(); enqueued.append(text); handles.append(h); return h }
+}
+
+/// Pure ReminderSpeaker / reminder-callback guard / watchdog tests (exercise-reminders design
+/// §9.2). No AVFoundation: the speech sink is a fake. Strings are neutral placeholders.
+final class ReminderSpeakerTests: XCTestCase {
+  private var output: FakeSpeechOutput!
+  private var speaker: ReminderSpeaker!
+  private var started: [Int] = []
+  private var progressCount = 0
+  private var finishedCount = 0
+
+  override func setUp() {
+    super.setUp()
+    output = FakeSpeechOutput()
+    speaker = ReminderSpeaker(output: output)
+    started = []
+    progressCount = 0
+    finishedCount = 0
+  }
+
+  private func recording() -> ReminderCallbacks {
+    ReminderCallbacks(
+      cueStarted: { [unowned self] in self.started.append($0) },
+      progressed: { [unowned self] in self.progressCount += 1 },
+      finished: { [unowned self] in self.finishedCount += 1 })
+  }
+
+  // 1
+  func testPlaysAllMessagesInOrderWithOneFlush() {
+    speaker.play(["a", "b", "c"], callbacks: recording())
+    XCTAssertEqual(output.enqueued, ["a", "b", "c"])
+    XCTAssertEqual(output.stopCount, 1)
+    XCTAssertTrue(speaker.isPlaying)
+  }
+
+  // 2
+  func testCompletesOnlyOnLastDidFinish() {
+    speaker.play(["a", "b", "c"], callbacks: recording())
+    let h = output.handles
+    speaker.didStart(h[0])
+    XCTAssertEqual(started, [0])
+    speaker.didFinish(h[0])
+    speaker.didFinish(h[1])
+    XCTAssertEqual(finishedCount, 0)
+    speaker.didStart(h[2])
+    XCTAssertEqual(started, [0, 2])
+    speaker.didFinish(h[2])
+    XCTAssertEqual(finishedCount, 1)
+    XCTAssertFalse(speaker.isPlaying)
+    speaker.didFinish(h[2])
+    speaker.didCancel(h[2])
+    XCTAssertEqual(finishedCount, 1)
+  }
+
+  /// Harness: callbacks guarded by the production acceptance rule; `finished` advances to the
+  /// stage after the reminder.
+  private func advanceAfterReminder(countdownSeconds: Int) -> [StartStage] {
+    let stages = SessionTimeline.startSequence(reminderPresent: true, countdownSeconds: countdownSeconds,
+                                               transitionMs: 1000, isPreview: false)
+    XCTAssertEqual(stages.first, .reminder)
+    let ticket = StageTicket(generation: 1, segment: 1)
+    let current = ticket
+    let inReminder = true
+    var advanced: [StartStage] = []
+    speaker.play(["a", "b", "c"], callbacks: ReminderCallbacks(
+      cueStarted: { _ in },
+      progressed: {},
+      finished: {
+        guard SessionTimeline.acceptsReminderCallback(ticket, current: current,
+                                                      inReminder: inReminder) else { return }
+        advanced.append(stages[1])
+      }))
+    for h in output.handles { speaker.didFinish(h) }
+    for h in output.handles { speaker.didFinish(h) }   // duplicates are ignored
+    return advanced
+  }
+
+  // 3
+  func testReminderCompletionAdvancesToTransition() {
+    XCTAssertEqual(advanceAfterReminder(countdownSeconds: 5),
+                   [.transition(.afterReminder, durationMs: 1000)])
+    setUp()
+    XCTAssertEqual(advanceAfterReminder(countdownSeconds: 0),
+                   [.transition(.beforeWorkout, durationMs: 1000)])
+  }
+
+  // 4 (spec test case 35)
+  func testStopDuringReminderIgnoresLateCompletion() {
+    let ticket = StageTicket(generation: 5, segment: 9)
+    var current = ticket
+    var inReminder = true
+    var advanced = 0
+    speaker.play(["a", "b", "c"], callbacks: ReminderCallbacks(
+      cueStarted: { _ in },
+      progressed: {},
+      finished: { [unowned self] in
+        self.finishedCount += 1
+        guard SessionTimeline.acceptsReminderCallback(ticket, current: current,
+                                                      inReminder: inReminder) else { return }
+        advanced += 1
+      }))
+    let h = output.handles
+    speaker.didStart(h[0])
+    speaker.stop()
+    XCTAssertEqual(output.stopCount, 2)
+    XCTAssertFalse(speaker.isPlaying)
+    // The engine's stop bumps generation and segment and leaves the reminder state.
+    current = StageTicket(generation: ticket.generation + 1, segment: ticket.segment + 1)
+    inReminder = false
+    speaker.didFinish(h[2])
+    speaker.didCancel(h[0])
+    XCTAssertEqual(finishedCount, 0)
+    XCTAssertEqual(advanced, 0)
+    XCTAssertFalse(SessionTimeline.acceptsReminderCallback(ticket, current: current,
+                                                           inReminder: inReminder))
+  }
+
+  // 4a
+  func testAcceptsReminderCallbackTruthTable() {
+    let t = StageTicket(generation: 3, segment: 7)
+    XCTAssertTrue(SessionTimeline.acceptsReminderCallback(t, current: t, inReminder: true))
+    XCTAssertFalse(SessionTimeline.acceptsReminderCallback(
+      t, current: StageTicket(generation: 4, segment: 7), inReminder: true))
+    XCTAssertFalse(SessionTimeline.acceptsReminderCallback(
+      t, current: StageTicket(generation: 3, segment: 8), inReminder: true))
+    XCTAssertFalse(SessionTimeline.acceptsReminderCallback(t, current: t, inReminder: false))
+  }
+
+  // 5
+  func testReplayAfterStopIgnoresPreviousPlay() {
+    speaker.play(["a1", "a2"], callbacks: recording())
+    let a = output.handles
+    speaker.stop()
+    speaker.play(["b1", "b2"], callbacks: recording())
+    let b = Array(output.handles.suffix(2))
+    speaker.didFinish(a[1])
+    XCTAssertEqual(finishedCount, 0)
+    speaker.didFinish(b[1])
+    XCTAssertEqual(finishedCount, 1)
+    speaker.didFinish(b[1])
+    XCTAssertEqual(finishedCount, 1)
+  }
+
+  // 6
+  func testSingleMessageCompletes() {
+    speaker.play(["a"], callbacks: recording())
+    speaker.didFinish(output.handles[0])
+    XCTAssertEqual(finishedCount, 1)
+  }
+
+  // 7
+  func testEmptyPlayIsNoOp() {
+    speaker.play([], callbacks: recording())
+    XCTAssertEqual(output.enqueued, [])
+    XCTAssertFalse(speaker.isPlaying)
+    XCTAssertEqual(started, [])
+    XCTAssertEqual(progressCount, 0)
+    XCTAssertEqual(finishedCount, 0)
+  }
+
+  func testProgressOnlyForTrackedUtterances() {
+    speaker.play(["a", "b"], callbacks: recording())
+    speaker.didProgress(output.handles[0])
+    XCTAssertEqual(progressCount, 1)
+    speaker.didProgress(NSObject())
+    speaker.didStart(NSObject())
+    XCTAssertEqual(progressCount, 1)
+    XCTAssertEqual(started, [])
+  }
+
+  // 8
+  func testWatchdogPureFunctionsAndMargins() {
+    let last: UInt64 = 50_000_000_000
+    let timeout = SessionTimeline.reminderStallTimeoutNs
+    XCTAssertEqual(timeout, 30_000_000_000)
+    XCTAssertFalse(SessionTimeline.reminderStalled(lastActivityNs: last, nowNs: last + timeout))
+    XCTAssertTrue(SessionTimeline.reminderStalled(lastActivityNs: last, nowNs: last + timeout + 1))
+    XCTAssertFalse(SessionTimeline.reminderStalled(lastActivityNs: last, nowNs: last - 1))
+    XCTAssertFalse(SessionTimeline.reminderStalled(lastActivityNs: UInt64.max, nowNs: 0))
+    XCTAssertEqual(SessionTimeline.reminderCeilingMs, 300_000)
+    let msPerChar: UInt64 = 150   // measured ko-KR rate at 0.5 (design §5.3); test-local
+    XCTAssertLessThan(
+      UInt64(SessionTimeline.reminderMaxMessages * SessionTimeline.reminderMaxMessageChars) * msPerChar,
+      UInt64(SessionTimeline.reminderCeilingMs) / 2)
+    XCTAssertLessThan(UInt64(SessionTimeline.reminderMaxMessageChars) * msPerChar * 1_000_000,
+                      SessionTimeline.reminderStallTimeoutNs)
+  }
+}
