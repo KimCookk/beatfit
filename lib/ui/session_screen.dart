@@ -568,10 +568,10 @@ class _PhaseLayout extends StatelessWidget {
             const SizedBox(height: 28),
           if (beat case final beat?) ...[
             Semantics(
-              label: '${beat.total}박 중 ${beat.current}박째',
+              label: '${beat.total} 중 ${beat.current}번째',
               excludeSemantics: true,
               child: Text(
-                '${beat.current} / ${beat.total}박',
+                '${beat.current} / ${beat.total}',
                 key: const ValueKey('beat-indicator'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(

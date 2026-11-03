@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../exercise.dart';
+import '../session_plan.dart';
 import 'rep_theme.dart';
 
 class RepSettingsScreen extends StatefulWidget {
@@ -159,7 +160,7 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                       const _SectionHeader('운동 리듬'),
                       _StepperSetting(
                         label: '리듬 간격',
-                        hint: '1박의 길이',
+                        hint: '비율 1에 해당하는 시간',
                         value: widget.config.beatIntervalTenths,
                         min: ExerciseSessionConfiguration.beatIntervalMinTenths,
                         max: ExerciseSessionConfiguration.beatIntervalMaxTenths,
@@ -170,32 +171,42 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                         ),
                       ),
                       const SizedBox(height: 30),
-                      const _SectionHeader('동작 박자'),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          const Expanded(child: _SectionHeader('동작 비율')),
+                          _RatioSummary(
+                            exercise: exercise,
+                            config: widget.config,
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       const Text(
-                        '각 동작을 몇 박 동안 할지 정해요',
+                        '동작 사이의 시간 비율을 정해요',
                         style: TextStyle(fontSize: 11, color: RepTheme.muted),
                       ),
                       _StepperSetting(
                         label: exercise.firstPhaseLabel,
-                        tooltip: '${exercise.firstPhaseLabel} 박자',
+                        tooltip: '${exercise.firstPhaseLabel} 비율',
                         value: widget.config.firstPhaseBeatCount,
                         min: ExerciseSessionConfiguration.beatCountMin,
                         max: ExerciseSessionConfiguration.beatCountMax,
                         enabled: !widget.busy,
-                        format: (n) => '$n박',
+                        format: (n) => '$n',
                         onChange: (v) => widget.onChange(
                           widget.config.withPhaseBeats(first: v),
                         ),
                       ),
                       _StepperSetting(
                         label: exercise.secondPhaseLabel,
-                        tooltip: '${exercise.secondPhaseLabel} 박자',
+                        tooltip: '${exercise.secondPhaseLabel} 비율',
                         value: widget.config.secondPhaseBeatCount,
                         min: ExerciseSessionConfiguration.beatCountMin,
                         max: ExerciseSessionConfiguration.beatCountMax,
                         enabled: !widget.busy,
-                        format: (n) => '$n박',
+                        format: (n) => '$n',
                         onChange: (v) => widget.onChange(
                           widget.config.withPhaseBeats(second: v),
                         ),
@@ -398,7 +409,45 @@ class _ToggleSetting extends StatelessWidget {
   );
 }
 
-/// Section caption (운동 선택 / 운동 리듬 / 동작 박자), announced as a header.
+/// Live summary of the phase ratio and one rep's duration, e.g.
+/// '1 : 2 · 1회 3.0초'. Duration comes from [buildPlan] so it includes any
+/// per-rep breathingPreparation phase (squat), in integer tenths of a second
+/// to avoid floating-point artifacts.
+class _RatioSummary extends StatelessWidget {
+  const _RatioSummary({required this.exercise, required this.config});
+
+  final Exercise exercise;
+  final ExerciseSessionConfiguration config;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = config.firstPhaseBeatCount;
+    final b = config.secondPhaseBeatCount;
+    final beats = buildPlan(
+      exercise,
+      config,
+    ).phases.fold<int>(0, (sum, p) => sum + p.beatCount);
+    final tenths = config.beatIntervalTenths * beats;
+    final seconds = '${tenths ~/ 10}.${tenths % 10}';
+    return Semantics(
+      container: true,
+      label: '비율 $a 대 $b, 1회 $seconds초',
+      excludeSemantics: true,
+      child: Text(
+        '$a : $b · 1회 $seconds초',
+        key: const ValueKey('ratio-summary'),
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: RepTheme.muted,
+          fontFeatures: [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
+/// Section caption (운동 선택 / 운동 리듬 / 동작 비율), announced as a header.
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader(this.text);
 
@@ -419,7 +468,7 @@ class _SectionHeader extends StatelessWidget {
 }
 
 /// An integer −/＋ stepper row. Callers map the int domain to display text via
-/// [format] (e.g. tenths of a second → '1.0초', beats → '2박').
+/// [format] (e.g. tenths of a second → '1.0초', ratio → '2').
 class _StepperSetting extends StatelessWidget {
   const _StepperSetting({
     required this.label,
@@ -434,7 +483,8 @@ class _StepperSetting extends StatelessWidget {
   });
   final String label;
   final String? hint;
-  // Prefix of the −/＋ tooltips (defaults to [label]), e.g. '팔 접기 박자'.
+  // Prefix of the −/＋ tooltips (defaults to [label]), e.g. '팔 접기 비율'.
+  // Also prefixes the row's semantics label, e.g. '팔 접기 비율 2'.
   final String? tooltip;
   final int value;
   final int min;
@@ -448,7 +498,7 @@ class _StepperSetting extends StatelessWidget {
     final prefix = tooltip ?? label;
     return Semantics(
       container: true,
-      label: '$label ${format(value)}',
+      label: '$prefix ${format(value)}',
       child: DecoratedBox(
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: RepTheme.border)),

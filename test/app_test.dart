@@ -259,18 +259,18 @@ void main() {
     final platform = FakeWorkout();
     await tester.pumpWidget(RepBreathApp(platform: platform));
     await tester.pumpAndSettle();
-    // Default chest press beats: 밀기 1박 / 돌아오기 2박; interval 1.0초.
-    expect(find.text('1박'), findsOneWidget);
-    expect(find.text('2박'), findsOneWidget);
+    // Default chest press ratio: 밀기 1 / 돌아오기 2; interval 1.0초.
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
     expect(find.text('1.0초'), findsOneWidget);
-    final plus = find.byTooltip('밀기 박자 늘리기');
+    final plus = find.byTooltip('밀기 비율 늘리기');
     await tester.ensureVisible(plus);
     for (var i = 0; i < 6; i++) {
       await tester.tap(plus);
       await tester.pumpAndSettle();
     }
     // 1 → 5 then clamped at the max.
-    expect(find.text('5박'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
     expect(platform.saved.firstPhaseBeatCount, 5);
     expect(platform.saved.secondPhaseBeatCount, 2);
   });
@@ -282,13 +282,13 @@ void main() {
       tester,
       ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
     );
-    for (final value in ['1.0초', '1박', '2박', '5초']) {
+    for (final value in ['1.0초', '1', '2', '5초']) {
       expect(find.text(value), findsOneWidget, reason: value);
     }
     final order = [
       '운동 리듬',
       '리듬 간격',
-      '동작 박자',
+      '동작 비율',
       '팔 접기',
       '팔 내리기',
       '시작 카운트다운',
@@ -302,8 +302,8 @@ void main() {
     // Each value sits on its own label's row.
     double rowY(String text) => tester.getCenter(find.text(text)).dy;
     expect((rowY('1.0초') - rowY('리듬 간격')).abs(), lessThan(30));
-    expect((rowY('1박') - rowY('팔 접기')).abs(), lessThan(30));
-    expect((rowY('2박') - rowY('팔 내리기')).abs(), lessThan(30));
+    expect((rowY('1') - rowY('팔 접기')).abs(), lessThan(30));
+    expect((rowY('2') - rowY('팔 내리기')).abs(), lessThan(30));
     expect((rowY('5초') - rowY('시작 카운트다운')).abs(), lessThan(30));
     expect(find.textContaining('BPM'), findsNothing);
     expect(find.textContaining('준비 시간'), findsNothing);
@@ -321,10 +321,10 @@ void main() {
     );
     expect(stepperButton(tester, '리듬 간격 줄이기').onPressed, isNull);
     expect(stepperButton(tester, '리듬 간격 늘리기').onPressed, isNotNull);
-    expect(stepperButton(tester, '팔 접기 박자 줄이기').onPressed, isNull);
-    expect(stepperButton(tester, '팔 접기 박자 늘리기').onPressed, isNotNull);
-    expect(stepperButton(tester, '팔 내리기 박자 늘리기').onPressed, isNull);
-    expect(stepperButton(tester, '팔 내리기 박자 줄이기').onPressed, isNotNull);
+    expect(stepperButton(tester, '팔 접기 비율 줄이기').onPressed, isNull);
+    expect(stepperButton(tester, '팔 접기 비율 늘리기').onPressed, isNotNull);
+    expect(stepperButton(tester, '팔 내리기 비율 늘리기').onPressed, isNull);
+    expect(stepperButton(tester, '팔 내리기 비율 줄이기').onPressed, isNotNull);
     expect(stepperButton(tester, '시작 카운트다운 줄이기').onPressed, isNull);
     expect(stepperButton(tester, '시작 카운트다운 늘리기').onPressed, isNotNull);
   });
@@ -375,10 +375,83 @@ void main() {
       ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
     );
     expect(find.bySemanticsLabel('리듬 간격 1.0초'), findsOneWidget);
-    expect(find.bySemanticsLabel('팔 접기 1박'), findsOneWidget);
-    expect(find.bySemanticsLabel('팔 내리기 2박'), findsOneWidget);
+    expect(find.bySemanticsLabel('팔 접기 비율 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('팔 내리기 비율 2'), findsOneWidget);
     expect(find.bySemanticsLabel('시작 카운트다운 5초'), findsOneWidget);
     handle.dispose();
+  });
+
+  group('ratio summary', () {
+    Finder summary() => find.byKey(const ValueKey('ratio-summary'));
+    String summaryText(WidgetTester tester) =>
+        tester.widget<Text>(summary()).data!;
+
+    testWidgets('default 1:2 at 1.0초 reads 1회 3.0초', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+      );
+      expect(find.text('동작 비율'), findsOneWidget);
+      expect(summaryText(tester), '1 : 2 · 1회 3.0초');
+      expect(find.bySemanticsLabel('비율 1 대 2, 1회 3.0초'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('interval 0.8초 gives 1회 2.4초', (tester) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(
+          exerciseId: 'bicepCurl',
+          beatIntervalTenths: 8,
+        ),
+      );
+      expect(summaryText(tester), '1 : 2 · 1회 2.4초');
+    });
+
+    testWidgets('updates live when the interval stepper changes', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+      );
+      final minus = find.byTooltip('리듬 간격 줄이기');
+      await tester.ensureVisible(minus);
+      await tester.tap(minus);
+      await tester.pumpAndSettle();
+      await tester.tap(minus);
+      await tester.pumpAndSettle();
+      expect(find.text('0.8초'), findsOneWidget);
+      expect(summaryText(tester), '1 : 2 · 1회 2.4초');
+    });
+
+    testWidgets('squat default includes the bracing preparation', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'squat'),
+      );
+      // 3 : 1 plus ceil(2.0 / 1.0) = 2 preparation beats → 6 × 1.0초.
+      expect(summaryText(tester), '3 : 1 · 1회 6.0초');
+    });
+
+    testWidgets('updates live when a ratio stepper changes', (tester) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+      );
+      final plus = find.byTooltip('팔 접기 비율 늘리기');
+      await tester.ensureVisible(plus);
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      expect(summaryText(tester), '2 : 2 · 1회 4.0초');
+      final minus = find.byTooltip('팔 내리기 비율 줄이기');
+      await tester.tap(minus);
+      await tester.pumpAndSettle();
+      expect(summaryText(tester), '2 : 1 · 1회 3.0초');
+    });
   });
 
   testWidgets('foreground resume requests and renders the native snapshot', (
@@ -406,7 +479,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('8'), findsOneWidget);
     expect(find.text('팔 내리기'), findsOneWidget);
-    expect(find.text('2 / 3박'), findsOneWidget);
+    expect(find.text('2 / 3'), findsOneWidget);
   });
 
   testWidgets('a failing requestSnapshot on resume is swallowed', (

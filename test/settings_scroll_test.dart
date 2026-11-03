@@ -128,26 +128,28 @@ void main() {
         expect(find.text(exercise.firstPhaseLabel), findsOneWidget);
         expect(find.text(exercise.secondPhaseLabel), findsOneWidget);
         expect(
-          find.bySemanticsLabel('${exercise.firstPhaseLabel} ${beats.first}박'),
+          find.bySemanticsLabel(
+            '${exercise.firstPhaseLabel} 비율 ${beats.first}',
+          ),
           findsOneWidget,
           reason: exercise.id,
         );
         expect(
           find.bySemanticsLabel(
-            '${exercise.secondPhaseLabel} ${beats.second}박',
+            '${exercise.secondPhaseLabel} 비율 ${beats.second}',
           ),
           findsOneWidget,
           reason: exercise.id,
         );
         expect(find.textContaining('BPM'), findsNothing);
       }
-      // Spec §29: squat 내려가기 3박 / 올라오기 1박.
+      // Spec §29: squat 내려가기 3 / 올라오기 1.
       final squat = ExerciseRepository.byId('squat');
       expect(squat.firstPhaseLabel, '내려가기');
       expect(squat.secondPhaseLabel, '올라오기');
       expect(squat.defaultBeats, const PhaseBeats(3, 1));
-      expect(find.text('3박'), findsOneWidget);
-      expect(find.text('1박'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
       handle.dispose();
     },
   );

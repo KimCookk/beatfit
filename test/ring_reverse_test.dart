@@ -157,8 +157,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(ringProgress(tester), closeTo(0.5, 0.05));
     expect(find.byKey(const ValueKey('beat-indicator')), findsOneWidget);
-    expect(find.text('2 / 3박'), findsOneWidget);
-    expect(find.bySemanticsLabel('3박 중 2박째'), findsOneWidget);
+    expect(find.text('2 / 3'), findsOneWidget);
+    expect(find.bySemanticsLabel('3 중 2번째'), findsOneWidget);
     await tester.pumpAndSettle();
     handle.dispose();
   });
@@ -215,7 +215,7 @@ void main() {
     await pumpSession(tester, beat(2, 1000));
     await tester.pump();
     expect(ringProgress(tester), greaterThanOrEqualTo(before));
-    expect(find.text('2 / 2박'), findsOneWidget);
+    expect(find.text('2 / 2'), findsOneWidget);
     await tester.pumpAndSettle();
   });
 }
