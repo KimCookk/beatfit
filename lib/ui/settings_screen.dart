@@ -98,10 +98,10 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                     padding: const EdgeInsets.fromLTRB(22, 80, 22, 48),
                     children: [
                       const Text(
-                        '나만의 템포를\n만들어 보세요.',
+                        '나만의 운동 리듬을\n만들어 보세요.',
                         style: TextStyle(
                           fontSize: 38,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           height: 1.2,
                           letterSpacing: -1.5,
                         ),
