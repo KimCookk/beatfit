@@ -104,3 +104,20 @@ comment in `AppDelegate.swift`.
 ## Final status
 - 2026-11-03: review **APPROVED** (`review.json` / `review.md`). Automated checks V1–V8 recorded above.
 - V9 (real iPhone) remains **MANUAL — NOT RUN**, including spec case 36 and all audible checks; run before release.
+
+## Follow-up: gap between reminder cues (user request)
+- User feedback from device testing: reminder sentences played back to back; they asked for a short
+  pause between sentences. This deliberately overrides spec §8 ("no extra delay between sentences").
+- Change: internal constant `SessionTimeline.reminderCueGapSeconds = 0.8` (ios/Runner/AppDelegate.swift,
+  next to the other reminder bounds). Not user-exposed, not in SessionPlan or settings.
+- `ReminderSpeaker.play` sets `postUtteranceDelay = 0.8` on every cue except the last (last = 0), so
+  the last cue's didFinish → 1 s transition timing is unchanged. Apple documents postUtteranceDelay as the
+  wait after an utterance before the next queued one starts. Whether didFinish for that utterance fires
+  before or after the wait is not documented, so the last cue is excluded on purpose.
+- Completion is still the last utterance's real didFinish. Stop/flush and the ticket guard are unchanged.
+  The `n / N` index still advances on the next cue's didStart, which comes after the gap.
+- Stall watchdog: the gap (0.8 s) is far below 30 s, and didStart/didFinish of tracked cues refresh
+  lastActivity too (via `progressed`), not just willSpeakRange.
+- Pause/resume unchanged (resume replays from the first cue). Android unchanged: no shared contract changed.
+- XCTests: `testGapOnEveryCueExceptLast`, `testSingleCueHasNoGap`.
+- Audible check of the gap on device: MANUAL — NOT RUN.

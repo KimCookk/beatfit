@@ -427,9 +427,12 @@ final class SessionTimelineTests: XCTestCase {
 final class FakeSpeechOutput: ReminderSpeechOutput {
   private(set) var enqueued: [String] = []
   private(set) var handles: [NSObject] = []
+  private(set) var postDelays: [TimeInterval] = []
   private(set) var stopCount = 0
   func stopImmediately() { stopCount += 1 }
-  func enqueue(_ text: String) -> AnyObject { let h = NSObject(); enqueued.append(text); handles.append(h); return h }
+  func enqueue(_ text: String, postDelay: TimeInterval) -> AnyObject {
+    let h = NSObject(); enqueued.append(text); handles.append(h); postDelays.append(postDelay); return h
+  }
 }
 
 /// Pure ReminderSpeaker / reminder-callback guard / watchdog tests (exercise-reminders design
@@ -463,6 +466,20 @@ final class ReminderSpeakerTests: XCTestCase {
     XCTAssertEqual(output.enqueued, ["a", "b", "c"])
     XCTAssertEqual(output.stopCount, 1)
     XCTAssertTrue(speaker.isPlaying)
+  }
+
+  // 1b — gap between cues only; the last cue has none so its didFinish is not delayed.
+  func testGapOnEveryCueExceptLast() {
+    let gap = SessionTimeline.reminderCueGapSeconds
+    XCTAssertGreaterThan(gap, 0)
+    XCTAssertLessThan(gap * 1e9, Double(SessionTimeline.reminderStallTimeoutNs))
+    speaker.play(["a", "b", "c"], callbacks: recording())
+    XCTAssertEqual(output.postDelays, [gap, gap, 0])
+  }
+
+  func testSingleCueHasNoGap() {
+    speaker.play(["a"], callbacks: recording())
+    XCTAssertEqual(output.postDelays, [0])
   }
 
   // 2

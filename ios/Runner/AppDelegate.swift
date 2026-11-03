@@ -396,6 +396,11 @@ extension SessionTimeline {
   static let reminderStallTimeoutNs: UInt64 = 30_000_000_000
   /// Constant backstop end of the reminder segment. Not derived from the text.
   static let reminderCeilingMs = 300_000
+  /// Silence between one reminder cue and the next (user feedback; overrides spec §8's
+  /// back-to-back rule). Applied as `postUtteranceDelay` on every cue EXCEPT the last, so the
+  /// last didFinish → transition timing is unchanged. Internal tuning knob, not user-exposed.
+  /// Far below `reminderStallTimeoutNs`; didFinish/didStart refresh liveness around the gap.
+  static let reminderCueGapSeconds: TimeInterval = 0.8
 
   /// The ONLY acceptance rule for reminder callbacks (§5.2/§5.4). A callback is honoured only
   /// if it was captured for the current generation AND the current segment, and the engine
@@ -419,8 +424,9 @@ extension SessionTimeline {
 protocol ReminderSpeechOutput: AnyObject {
   /// Flush everything queued or speaking, immediately.
   func stopImmediately()
-  /// Enqueue ONE utterance after whatever is queued (no pre/post delay) and return its handle.
-  func enqueue(_ text: String) -> AnyObject
+  /// Enqueue ONE utterance after whatever is queued (no pre-delay; `postDelay` seconds of
+  /// silence before the next queued utterance starts) and return its handle.
+  func enqueue(_ text: String, postDelay: TimeInterval) -> AnyObject
 }
 
 struct ReminderCallbacks {
@@ -429,9 +435,10 @@ struct ReminderCallbacks {
   let finished: () -> Void        // the LAST message's didFinish — the only completion signal
 }
 
-/// Native counterpart of spec §23 ReminderPlayer. Main-confined. Plays messages back-to-back as
-/// separate utterances with no added delay (spec §8) and reports completion ONLY from the last
-/// utterance's real didFinish (spec §9). No timer, no duration estimate.
+/// Native counterpart of spec §23 ReminderPlayer. Main-confined. Plays messages as separate
+/// queued utterances with a `reminderCueGapSeconds` pause between cues (user request, overrides
+/// spec §8) and reports completion ONLY from the last utterance's real didFinish (spec §9).
+/// The last cue gets no post-delay, so completion is not pushed back. No timer, no estimate.
 final class ReminderSpeaker {
   private weak var output: ReminderSpeechOutput?   // VoiceGuide owns self
   private var handles: [AnyObject] = []
@@ -441,11 +448,15 @@ final class ReminderSpeaker {
   init(output: ReminderSpeechOutput) { self.output = output }
 
   /// Flushes any earlier playback once, then enqueues every message in order with no stop
-  /// between them. An empty list is a documented no-op (never a completion).
+  /// between them; every cue but the last carries the inter-cue gap. An empty list is a
+  /// documented no-op (never a completion).
   func play(_ messages: [String], callbacks: ReminderCallbacks) {
     stop()
     guard !messages.isEmpty, let output else { return }
-    handles = messages.map { output.enqueue($0) }
+    let last = messages.count - 1
+    handles = messages.enumerated().map { i, text in
+      output.enqueue(text, postDelay: i < last ? SessionTimeline.reminderCueGapSeconds : 0)
+    }
     self.callbacks = callbacks
     isPlaying = true
   }
@@ -1441,14 +1452,15 @@ private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, ReminderS
     speech.stopSpeaking(at: .immediate)
   }
 
-  /// Queues one reminder utterance after whatever is queued, with no added delay (spec §8).
-  func enqueue(_ text: String) -> AnyObject {
+  /// Queues one reminder utterance after whatever is queued. `postDelay` is the silence before
+  /// the next queued utterance (ReminderSpeaker passes 0 for the last cue).
+  func enqueue(_ text: String, postDelay: TimeInterval) -> AnyObject {
     let utterance = AVSpeechUtterance(string: text)
     utterance.voice = AVSpeechSynthesisVoice(language: "ko-KR")
     utterance.rate = 0.5
     utterance.volume = 1
     utterance.preUtteranceDelay = 0
-    utterance.postUtteranceDelay = 0
+    utterance.postUtteranceDelay = postDelay
     speech.speak(utterance)
     return utterance
   }
