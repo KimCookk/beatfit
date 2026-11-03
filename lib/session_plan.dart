@@ -98,7 +98,7 @@ class SessionPlan {
     required this.phases,
     required this.breathingCueEnabled,
     required this.reminderEnabled,
-    required this.reminderVoiceText,
+    required this.reminderMessages,
     required this.isPreview,
     required this.transitionIntervalSeconds,
   });
@@ -108,7 +108,7 @@ class SessionPlan {
   final List<WorkoutPhase> phases; // ordered; executor loops to phases[0]
   final bool breathingCueEnabled;
   final bool reminderEnabled;
-  final String? reminderVoiceText; // Korean; null when reminder OFF or preview
+  final List<String> reminderMessages; // ordered cue texts; [] when OFF/preview
   final bool isPreview;
   final double transitionIntervalSeconds; // app policy (1.0), never user set
 
@@ -118,7 +118,7 @@ class SessionPlan {
     'transitionIntervalSeconds': transitionIntervalSeconds,
     'breathingCueEnabled': breathingCueEnabled,
     'reminderEnabled': reminderEnabled,
-    'reminderVoiceText': reminderVoiceText,
+    'reminderMessages': List<String>.of(reminderMessages),
     'isPreview': isPreview,
     'phases': phases.map((p) => p.toMap()).toList(),
   };
@@ -132,7 +132,9 @@ class SessionPlan {
         .toList(),
     breathingCueEnabled: map['breathingCueEnabled'] as bool? ?? false,
     reminderEnabled: map['reminderEnabled'] as bool? ?? false,
-    reminderVoiceText: map['reminderVoiceText'] as String?,
+    reminderMessages:
+        (map['reminderMessages'] as List?)?.whereType<String>().toList() ??
+        const [],
     isPreview: map['isPreview'] as bool? ?? false,
     transitionIntervalSeconds: _toDouble(
       map['transitionIntervalSeconds'],
@@ -163,6 +165,9 @@ class SessionSnapshot {
     this.phaseEndsAtMs = 0,
     this.isPreview = false,
     this.message,
+    this.reminderCueIndex = 0,
+    this.reminderCueCount = 0,
+    this.reminderCueText,
   });
 
   final SessionState state;
@@ -181,6 +186,9 @@ class SessionSnapshot {
   final int phaseEndsAtMs; // Unix epoch ms
   final bool isPreview;
   final String? message; // Korean error/unsupported string; otherwise null
+  final int reminderCueIndex; // 0-based cue being spoken; only in `reminder`
+  final int reminderCueCount; // number of cues; only in `reminder`
+  final String? reminderCueText; // cue being spoken; only in `reminder`
 
   /// Decodes a snapshot map, tolerating missing optionals (design §1.7).
   factory SessionSnapshot.fromMap(Map<Object?, Object?> map) {
@@ -221,6 +229,11 @@ class SessionSnapshot {
       phaseEndsAtMs: intOf('phaseEndsAtMs'),
       isPreview: map['isPreview'] as bool? ?? false,
       message: map['message'] as String?,
+      reminderCueIndex: intOf('reminderCueIndex'),
+      reminderCueCount: intOf('reminderCueCount'),
+      reminderCueText: map['reminderCueText'] is String
+          ? map['reminderCueText'] as String
+          : null,
     );
   }
 }
@@ -239,7 +252,7 @@ String _tickSourceFor(PhaseType type) =>
 ///   `breathingPreparation` phase (design §1.5). Native owns duration math.
 /// - `completesRep` is set on the `returnMovement` phase.
 /// - `transitionIntervalSeconds` always comes from [workoutTransitionInterval].
-/// - `reminderVoiceText` is resolved only when `reminderEnabled && !isPreview`.
+/// - `reminderMessages` is filled only when `reminderEnabled && !isPreview`.
 SessionPlan buildPlan(
   Exercise exercise,
   ExerciseSessionConfiguration cfg, {
@@ -272,7 +285,7 @@ SessionPlan buildPlan(
     phases: phases,
     breathingCueEnabled: cfg.breathingCueEnabled,
     reminderEnabled: cfg.reminderEnabled,
-    reminderVoiceText: resolveReminder ? exercise.reminderText : null,
+    reminderMessages: resolveReminder ? exercise.reminderMessages : const [],
     isPreview: isPreview,
     transitionIntervalSeconds: workoutTransitionInterval.inMilliseconds / 1000,
   );

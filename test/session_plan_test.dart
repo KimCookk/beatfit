@@ -154,6 +154,33 @@ void main() {
       expect(snapshot.message, isNull);
     });
 
+    test('decodes the reminder cue fields', () {
+      final s = SessionSnapshot.fromMap({
+        'state': 'reminder',
+        'reminderCueIndex': 1,
+        'reminderCueCount': 3,
+        'reminderCueText': 'cue',
+      });
+      expect(s.reminderCueIndex, 1);
+      expect(s.reminderCueCount, 3);
+      expect(s.reminderCueText, 'cue');
+    });
+
+    test('missing reminder cue fields decode to 0/0/null', () {
+      final s = SessionSnapshot.fromMap({'state': 'reminder'});
+      expect(s.reminderCueIndex, 0);
+      expect(s.reminderCueCount, 0);
+      expect(s.reminderCueText, isNull);
+    });
+
+    test('a non-string reminderCueText decodes to null', () {
+      final s = SessionSnapshot.fromMap({
+        'state': 'reminder',
+        'reminderCueText': 42,
+      });
+      expect(s.reminderCueText, isNull);
+    });
+
     test('an unknown state falls back to idle', () {
       final snapshot = SessionSnapshot.fromMap({'state': 'bogus'});
       expect(snapshot.state, SessionState.idle);
@@ -174,7 +201,11 @@ void main() {
         'transitionIntervalSeconds': 1.0,
         'breathingCueEnabled': true,
         'reminderEnabled': true,
-        'reminderVoiceText': '팔을 내리고 들어올릴 준비를 하세요',
+        'reminderMessages': [
+          '몸통을 세우고 팔꿈치를 몸 옆에 편안하게 고정해주세요.',
+          '손목은 꺾지 않고 팔꿈치가 앞뒤로 움직이지 않게 해주세요.',
+          '손으로 무게를 들어 올리기보다 팔꿈치를 접어서 아래팔을 끌어올린다고 생각해주세요.',
+        ],
         'isPreview': false,
         'phases': [
           {
@@ -213,6 +244,71 @@ void main() {
       final phase = plan.phases[1];
       final restoredPhase = WorkoutPhase.fromMap(phase.toMap());
       expect(restoredPhase.toMap(), phase.toMap());
+    });
+
+    test('chest press plan serializes reminderMessages in order', () {
+      final cfg = ExerciseSessionConfiguration(
+        exerciseId: 'chestPress',
+        reminderEnabled: true,
+      );
+      final plan = buildPlan(ExerciseRepository.byId('chestPress'), cfg);
+      final wire = plan.toMap();
+      expect(wire.keys.toSet(), {
+        'beatIntervalSeconds',
+        'countdownSeconds',
+        'transitionIntervalSeconds',
+        'breathingCueEnabled',
+        'reminderEnabled',
+        'reminderMessages',
+        'isPreview',
+        'phases',
+      });
+      expect(wire.containsKey('reminderVoiceText'), isFalse);
+      expect(wire['reminderMessages'], [
+        '등을 패드에 붙이고, 귀와 어깨 사이를 멀게 만들어주세요.',
+        '손목과 팔꿈치가 밀어내는 방향으로 자연스럽게 이어지게 해주세요.',
+        '손으로 밀기보다 팔꿈치로 앞쪽 벽을 밀어낸다고 생각해주세요.',
+      ]);
+      expect(SessionPlan.fromMap(wire).reminderMessages, [
+        '등을 패드에 붙이고, 귀와 어깨 사이를 멀게 만들어주세요.',
+        '손목과 팔꿈치가 밀어내는 방향으로 자연스럽게 이어지게 해주세요.',
+        '손으로 밀기보다 팔꿈치로 앞쪽 벽을 밀어낸다고 생각해주세요.',
+      ]);
+    });
+
+    test('squat plan round-trips its 4 reminderMessages in order', () {
+      final cfg = ExerciseSessionConfiguration(
+        exerciseId: 'squat',
+        reminderEnabled: true,
+      );
+      final plan = buildPlan(ExerciseRepository.byId('squat'), cfg);
+      expect(plan.toMap()['reminderMessages'], [
+        '발바닥 전체로 바닥을 단단하게 누르고 서주세요.',
+        '숨을 들이마시고 배 주변을 단단하게 만들어 몸통을 고정해주세요.',
+        '내려갈 때 무릎은 발끝이 향하는 방향을 따라 움직여주세요.',
+        '올라올 때 엉덩이를 먼저 들어 올리기보다 머리를 천장 쪽으로 올린다고 생각해주세요.',
+      ]);
+      expect(SessionPlan.fromMap(plan.toMap()).reminderMessages, [
+        '발바닥 전체로 바닥을 단단하게 누르고 서주세요.',
+        '숨을 들이마시고 배 주변을 단단하게 만들어 몸통을 고정해주세요.',
+        '내려갈 때 무릎은 발끝이 향하는 방향을 따라 움직여주세요.',
+        '올라올 때 엉덩이를 먼저 들어 올리기보다 머리를 천장 쪽으로 올린다고 생각해주세요.',
+      ]);
+    });
+
+    test('reminder OFF keeps the reminderMessages key with []', () {
+      final cfg = ExerciseSessionConfiguration(exerciseId: 'chestPress');
+      final wire = buildPlan(
+        ExerciseRepository.byId('chestPress'),
+        cfg,
+      ).toMap();
+      expect(wire.containsKey('reminderMessages'), isTrue);
+      expect(wire['reminderMessages'], isEmpty);
+    });
+
+    test('fromMap ignores a legacy reminderVoiceText key', () {
+      final plan = SessionPlan.fromMap({'reminderVoiceText': 'legacy'});
+      expect(plan.reminderMessages, isEmpty);
     });
 
     test('fromMap is tolerant of missing beatCount and interval', () {

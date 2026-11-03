@@ -126,7 +126,7 @@ void main() {
   });
 
   group('buildPlan — preview', () {
-    test('preview nulls reminderVoiceText and sets the flag', () {
+    test('preview sends no reminderMessages and sets the flag', () {
       final cfg = ExerciseSessionConfiguration(
         exerciseId: 'chestPress',
         reminderEnabled: true,
@@ -137,18 +137,43 @@ void main() {
         isPreview: true,
       );
       expect(plan.isPreview, isTrue);
-      expect(plan.reminderVoiceText, isNull);
+      expect(plan.reminderMessages, isEmpty);
       // reminderEnabled still reflects the config choice.
       expect(plan.reminderEnabled, isTrue);
     });
 
-    test('non-preview with reminder resolves the voice text', () {
+    test('non-preview with reminder ships the cue texts in order', () {
       final cfg = ExerciseSessionConfiguration(
         exerciseId: 'chestPress',
         reminderEnabled: true,
       );
       final plan = buildPlan(ExerciseRepository.byId('chestPress'), cfg);
-      expect(plan.reminderVoiceText, '가슴을 펴고 바를 밀어낼 준비를 하세요');
+      expect(plan.reminderMessages, [
+        '등을 패드에 붙이고, 귀와 어깨 사이를 멀게 만들어주세요.',
+        '손목과 팔꿈치가 밀어내는 방향으로 자연스럽게 이어지게 해주세요.',
+        '손으로 밀기보다 팔꿈치로 앞쪽 벽을 밀어낸다고 생각해주세요.',
+      ]);
+    });
+
+    test('squat with reminder ships its 4 cue texts in order', () {
+      final cfg = ExerciseSessionConfiguration(
+        exerciseId: 'squat',
+        reminderEnabled: true,
+      );
+      final plan = buildPlan(ExerciseRepository.byId('squat'), cfg);
+      expect(plan.reminderMessages, [
+        '발바닥 전체로 바닥을 단단하게 누르고 서주세요.',
+        '숨을 들이마시고 배 주변을 단단하게 만들어 몸통을 고정해주세요.',
+        '내려갈 때 무릎은 발끝이 향하는 방향을 따라 움직여주세요.',
+        '올라올 때 엉덩이를 먼저 들어 올리기보다 머리를 천장 쪽으로 올린다고 생각해주세요.',
+      ]);
+    });
+
+    test('reminder OFF ships an empty reminderMessages list', () {
+      final cfg = ExerciseSessionConfiguration(exerciseId: 'chestPress');
+      final plan = buildPlan(ExerciseRepository.byId('chestPress'), cfg);
+      expect(plan.reminderEnabled, isFalse);
+      expect(plan.reminderMessages, isEmpty);
     });
   });
 

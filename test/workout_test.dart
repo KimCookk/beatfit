@@ -274,14 +274,18 @@ void main() {
         'transitionIntervalSeconds',
         'breathingCueEnabled',
         'reminderEnabled',
-        'reminderVoiceText',
+        'reminderMessages',
         'isPreview',
         'phases',
       });
       expect(sent['beatIntervalSeconds'], 1.0);
       expect(sent['countdownSeconds'], 5);
       expect(sent['transitionIntervalSeconds'], 1.0);
-      expect(sent['reminderVoiceText'], '팔을 내리고 들어올릴 준비를 하세요');
+      expect(sent['reminderMessages'], [
+        '몸통을 세우고 팔꿈치를 몸 옆에 편안하게 고정해주세요.',
+        '손목은 꺾지 않고 팔꿈치가 앞뒤로 움직이지 않게 해주세요.',
+        '손으로 무게를 들어 올리기보다 팔꿈치를 접어서 아래팔을 끌어올린다고 생각해주세요.',
+      ]);
       final phases = sent['phases'] as List;
       expect(phases.length, 2);
       expect((phases.first as Map).keys.toSet(), {
@@ -297,20 +301,23 @@ void main() {
       expect((phases.last as Map)['beatCount'], 2);
     });
 
-    test('preview plan omits the voice text and flags isPreview', () async {
-      final cfg = ExerciseSessionConfiguration(reminderEnabled: true);
-      final plan = buildPlan(
-        ExerciseRepository.byId('chestPress'),
-        cfg,
-        isPreview: true,
-      );
-      await platform.start(plan);
-      final sent =
-          (calls.single.arguments as Map<Object?, Object?>)['plan']
-              as Map<Object?, Object?>;
-      expect(sent['reminderVoiceText'], isNull);
-      expect(sent['isPreview'], isTrue);
-    });
+    test(
+      'preview plan sends no reminder messages and flags isPreview',
+      () async {
+        final cfg = ExerciseSessionConfiguration(reminderEnabled: true);
+        final plan = buildPlan(
+          ExerciseRepository.byId('chestPress'),
+          cfg,
+          isPreview: true,
+        );
+        await platform.start(plan);
+        final sent =
+            (calls.single.arguments as Map<Object?, Object?>)['plan']
+                as Map<Object?, Object?>;
+        expect(sent['reminderMessages'], isEmpty);
+        expect(sent['isPreview'], isTrue);
+      },
+    );
 
     test('requestSnapshot is invoked with no arguments', () async {
       await platform.requestSnapshot();

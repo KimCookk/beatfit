@@ -12,7 +12,8 @@ enum StartStageKind { reminder, transition, countdown }
 class StartStage {
   const StartStage(this.kind, {this.transitionType, this.durationMs});
 
-  /// Reminder stage; its duration is the speech itself (capped natively).
+  /// Reminder stage; its duration is the speech itself (ends on the last
+  /// utterance's completion natively (watchdog-bounded)).
   const StartStage.reminder() : this(StartStageKind.reminder);
 
   const StartStage.transition(TransitionType type, int durationMs)
@@ -64,12 +65,12 @@ List<StartStage> startSequence({
 }
 
 /// Start sequence for a real [SessionPlan] (reminder present only when the
-/// voice text is non-empty).
+/// messages list is non-empty).
 List<StartStage> startSequenceForPlan(SessionPlan plan) => startSequence(
   reminderPresent:
       plan.reminderEnabled &&
       !plan.isPreview &&
-      (plan.reminderVoiceText ?? '').isNotEmpty,
+      plan.reminderMessages.isNotEmpty,
   countdownSeconds: plan.countdownSeconds,
   transitionMs: (plan.transitionIntervalSeconds * 1000).round(),
   isPreview: plan.isPreview,

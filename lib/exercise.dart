@@ -157,14 +157,12 @@ class Exercise {
     required this.id,
     required this.name,
     required this.breathingPattern,
-    this.reminderText,
     this.reminders = const <ReminderCue>[],
   });
 
   final String id; // 'chestPress', 'latPulldown', …
   final String name; // Korean display name for settings/session header
   final BreathingPattern breathingPattern;
-  final String? reminderText; // Korean reminder voice phrase
 
   /// Reminder cues in spoken order: 1 자세 세팅, 2 안정 포인트, 3 움직임
   /// 이미지 Cue, 4 추가 사항 (spec §6). Empty means no reminder content.
@@ -203,7 +201,6 @@ abstract final class ExerciseRepository {
         firstPhaseBeats: 1,
         secondPhaseBeats: 2,
       ),
-      reminderText: '가슴을 펴고 바를 밀어낼 준비를 하세요',
       reminders: const [
         ReminderCue(
           id: 'chest_press_back_on_pad',
@@ -228,7 +225,6 @@ abstract final class ExerciseRepository {
         firstPhaseBeats: 1,
         secondPhaseBeats: 2,
       ),
-      reminderText: '바를 잡고 끌어내릴 준비를 하세요',
       reminders: const [
         ReminderCue(
           id: 'lat_pulldown_setup_chest',
@@ -253,7 +249,6 @@ abstract final class ExerciseRepository {
         firstPhaseBeats: 1,
         secondPhaseBeats: 2,
       ),
-      reminderText: '어깨를 펴고 위로 밀어올릴 준비를 하세요',
       reminders: const [
         ReminderCue(
           id: 'shoulder_press_brace_core',
@@ -278,7 +273,6 @@ abstract final class ExerciseRepository {
         firstPhaseBeats: 1,
         secondPhaseBeats: 2,
       ),
-      reminderText: '발을 디디고 밀어낼 준비를 하세요',
       reminders: const [
         ReminderCue(
           id: 'leg_press_hips_on_pad',
@@ -303,7 +297,6 @@ abstract final class ExerciseRepository {
         firstPhaseBeats: 1,
         secondPhaseBeats: 2,
       ),
-      reminderText: '다리를 걸고 접을 준비를 하세요',
       reminders: const [
         ReminderCue(
           id: 'leg_curl_knee_axis',
@@ -328,7 +321,6 @@ abstract final class ExerciseRepository {
         firstPhaseBeats: 1,
         secondPhaseBeats: 2,
       ),
-      reminderText: '팔을 내리고 들어올릴 준비를 하세요',
       reminders: const [
         ReminderCue(
           id: 'bicep_curl_elbows_fixed',
@@ -354,7 +346,6 @@ abstract final class ExerciseRepository {
         descendBeats: 3,
         ascendBeats: 1,
       ),
-      reminderText: '숨을 들이마시고 앉을 준비를 하세요',
       reminders: const [
         ReminderCue(
           id: 'squat_foot_pressure',
