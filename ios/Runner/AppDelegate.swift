@@ -104,7 +104,7 @@ struct DecodedPlan: Equatable {
   let phases: [WorkoutPhase]
   let breathingCueEnabled: Bool
   let reminderEnabled: Bool
-  let reminderVoiceText: String?
+  let reminderMessages: [String]           // ordered, trimmed, non-blank; [] = no reminder
   let isPreview: Bool
 }
 
@@ -118,8 +118,8 @@ enum StartStage: Equatable {
 }
 
 /// All times are DispatchTime uptime nanoseconds.
-/// Beat-less segments (transition, reminder cap): beats == 0 and intervalNs == endNs − startNs
-/// (never 0: transitionMs ≥ 200 and capMs ≥ 3000 after validation). Beat segments: intervalNs > 0.
+/// Beat-less segments (transition, reminder watchdog): beats == 0 and intervalNs == endNs − startNs
+/// (never 0: transitionMs ≥ 200 and reminder ceiling = 300 000 ms). Beat segments: intervalNs > 0.
 struct Segment: Equatable {
   let token: UInt64                      // segmentToken at arm time (§4.2)
   let startNs: UInt64
@@ -152,7 +152,7 @@ enum SessionTimeline {
                             transitionMs: Int, isPreview: Bool) -> [StartStage] {
     if isPreview { return [] }                              // preview: phases only
     var s: [StartStage] = []
-    if reminderPresent { s.append(.reminder) }              // duration = speech, capped (§3.3)
+    if reminderPresent { s.append(.reminder) }              // ends on last utterance didFinish
     if countdownSeconds > 0 {
       if reminderPresent { s.append(.transition(.afterReminder, durationMs: transitionMs)) }
       s.append(.countdown(seconds: countdownSeconds))
@@ -302,6 +302,8 @@ enum SessionTimeline {
       }
       let transitionMs = Int((min(3.0, max(0.2, transitionSeconds)) * 1000).rounded())
 
+      let reminderMessages = try messages(map, "reminderMessages")
+
       return .success(DecodedPlan(
         beatIntervalMs: beatIntervalMs,
         countdownSeconds: Int(min(60.0, countdown)),
@@ -309,7 +311,7 @@ enum SessionTimeline {
         phases: phases,
         breathingCueEnabled: try bool(map, "breathingCueEnabled") ?? true,
         reminderEnabled: try bool(map, "reminderEnabled") ?? false,
-        reminderVoiceText: try string(map, "reminderVoiceText"),
+        reminderMessages: reminderMessages,
         isPreview: try bool(map, "isPreview") ?? false))
     } catch let rejection as PlanRejection {
       return .failure(rejection)
@@ -345,6 +347,27 @@ enum SessionTimeline {
     guard let value = present(map[key]) else { return nil }
     guard let s = value as? String else { throw PlanRejection.invalid(key) }
     return s
+  }
+
+  /// Reminder messages (exercise-reminders design §3), in order: missing / null → [];
+  /// non-array or non-String element → invalid; elements trimmed and blanks dropped; more than
+  /// `reminderMaxMessages`, or any message longer than `reminderMaxMessageChars` Characters →
+  /// invalid (rejected, never truncated). The Dart check (UTF-16 length ≤ 120) is never looser
+  /// than this one, so a catalog that passes the Dart test always passes native.
+  private static func messages(_ map: [String: Any], _ key: String) throws -> [String] {
+    guard let value = present(map[key]) else { return [] }
+    guard let raw = value as? [Any] else { throw PlanRejection.invalid(key) }
+    var out: [String] = []
+    for element in raw {
+      guard let text = element as? String else { throw PlanRejection.invalid(key) }
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty { out.append(trimmed) }
+    }
+    guard out.count <= reminderMaxMessages else { throw PlanRejection.invalid(key) }
+    guard out.allSatisfy({ $0.count <= reminderMaxMessageChars }) else {
+      throw PlanRejection.invalid(key)
+    }
+    return out
   }
 
   /// Must be a Boolean NSNumber (Swift Bool / Flutter bool); numbers 0/1 are rejected.
@@ -478,8 +501,8 @@ private let planErrorMessage = "운동 정보를 불러오지 못했어요. 다�
 /// The ONLY caller of `emit()`. Holds the decoded plan and owns every state transition.
 /// Contains ZERO exercise identifiers (AC-NFR-2.1/3.1). The segment clock is the time axis:
 /// phase advance and rep increment happen ONLY in `handlePhaseElapsed` (beat-rhythm §4.5); no
-/// audio completion ends a phase. The single audio callback that may end a stage is the reminder
-/// utterance's didFinish, bounded by its cap segment (§3.3).
+/// audio completion ends a phase. The single audio callback that may end a stage is the LAST
+/// reminder utterance's didFinish; a watchdog (stall 30 s / ceiling 300 s) covers a lost callback.
 /// Threading (§4.2.1): every method runs on main; the clock posts its events to main.
 private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   private let session = AVAudioSession.sharedInstance()
@@ -515,6 +538,19 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   // Async-callback guards (§5.1). Tokens start at 1 (the clock treats 0 as "not armed").
   private var generation: UInt64 = 0
   private var segmentToken: UInt64 = 0
+
+  // Reminder stage (exercise-reminders design §5.2). Uptime ns, same base as the segment clock.
+  private var reminderCueIndex = 0
+  private var reminderLastActivityNs: UInt64 = 0
+
+  private var currentTicket: StageTicket {
+    StageTicket(generation: generation, segment: segmentToken)
+  }
+
+  private func accepts(_ t: StageTicket) -> Bool {
+    SessionTimeline.acceptsReminderCallback(t, current: currentTicket,
+                                            inReminder: state == .reminder)
+  }
 
   // Pause bookkeeping (§5.3).
   private var pausedFrom: SessionState?
@@ -593,7 +629,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       }
     }
     return [
-      "exerciseId": values["exerciseId"] as? String ?? "chestPress",
+      "exerciseId": values["exerciseId"] as? String ?? "",
       "beatIntervalSeconds": tenths / 10.0,
       "phaseBeatCounts": beatCounts,
       "countdownSeconds": Int(countdown),
@@ -663,9 +699,9 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
 
     generation += 1
     segmentToken += 1
-    let reminderText = decoded.reminderVoiceText ?? ""
     startStages = SessionTimeline.startSequence(
-      reminderPresent: decoded.reminderEnabled && !decoded.isPreview && !reminderText.isEmpty,
+      reminderPresent: decoded.reminderEnabled && !decoded.isPreview
+        && !decoded.reminderMessages.isEmpty,
       countdownSeconds: decoded.countdownSeconds,
       transitionMs: decoded.transitionMs,
       isPreview: decoded.isPreview)
@@ -702,20 +738,33 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     currentBeat = 0
     switch startStages[index] {
     case .reminder:
-      let text = plan.reminderVoiceText ?? ""
       state = .reminder
       transitionType = nil
       countdownRemaining = 0
-      let capMs = min(15_000, max(3_000, 350 * text.count + 1_500))
-      let capNs = UInt64(capMs) * 1_000_000
-      arm(startNs: anchorNs, intervalNs: capNs, beats: 0, endNs: anchorNs + capNs, capOnly: true)
-      let gen = generation, seg = segmentToken   // captured AFTER arming (§3.3 step 3)
+      reminderCueIndex = 0
+      reminderLastActivityNs = anchorNs
+      // Constant ceiling, never derived from the text; completion is the last didFinish.
+      let ceilNs = UInt64(SessionTimeline.reminderCeilingMs) * 1_000_000
+      arm(startNs: anchorNs, intervalNs: ceilNs, beats: 0, endNs: anchorNs + ceilNs, capOnly: true)
+      let ticket = currentTicket                   // captured AFTER arming
       emit()
-      voice.speakReminder(text) { [weak self] in
-        guard let self, gen == self.generation, seg == self.segmentToken,
-          self.state == .reminder else { return }
-        self.reminderDidFinish()
-      }
+      voice.reminder.play(plan.reminderMessages, callbacks: ReminderCallbacks(
+        cueStarted: { [weak self] index in
+          guard let self, self.accepts(ticket) else { return }
+          self.reminderLastActivityNs = DispatchTime.now().uptimeNanoseconds
+          if index != self.reminderCueIndex {
+            self.reminderCueIndex = index
+            self.emit()
+          }
+        },
+        progressed: { [weak self] in
+          guard let self, self.accepts(ticket) else { return }
+          self.reminderLastActivityNs = DispatchTime.now().uptimeNanoseconds
+        },
+        finished: { [weak self] in
+          guard let self, self.accepts(ticket) else { return }
+          self.reminderDidFinish()
+        }))
     case .transition(let type, let durationMs):
       state = .transition
       transitionType = type
@@ -740,8 +789,18 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     enterStage(stageIndex + 1, at: anchorNs)
   }
 
-  /// The reminder utterance finished (guarded closure, §3.3): drop the cap, continue at now.
+  /// The last reminder utterance finished (guarded closure): drop the watchdog, continue at now.
   private func reminderDidFinish() {
+    segmentToken += 1
+    clock.cancel()
+    advanceStage(at: DispatchTime.now().uptimeNanoseconds)
+  }
+
+  /// Lost-callback safety net (design §5.3): speech stalled or the constant ceiling was reached.
+  /// Silences the speaker and continues at now; never fatal, never a duration estimate.
+  private func reminderWatchdogFired(_ reason: String) {
+    os_log("reminder watchdog fired: %{public}@", log: engineLog, type: .error, reason)
+    voice.stopSpeaking()
     segmentToken += 1
     clock.cancel()
     advanceStage(at: DispatchTime.now().uptimeNanoseconds)
@@ -758,6 +817,11 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       clock.assertKeepAlive(session: session) { [weak self] in
         os_log("keep-alive restart failed", log: engineLog, type: .error)
         self?.fail("백그라운드 재생을 준비하지 못했어요.")
+      }
+      let now = DispatchTime.now().uptimeNanoseconds   // same base as anchorNs / segment clock
+      if state == .reminder,
+        SessionTimeline.reminderStalled(lastActivityNs: reminderLastActivityNs, nowNs: now) {
+        reminderWatchdogFired("stalled")
       }
     case .beat(let k):
       handleBeat(k)
@@ -785,10 +849,8 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   private func handleSegmentEnd(scheduledEndNs: UInt64) {
     switch state {
     case .reminder:
-      // Cap fired before the utterance finished (§3.3): silence it and continue at now.
-      os_log("reminder cap reached", log: engineLog, type: .info)
-      voice.stopSpeaking()
-      advanceStage(at: DispatchTime.now().uptimeNanoseconds)
+      // Ceiling reached before the last utterance finished: watchdog backstop.
+      reminderWatchdogFired("ceiling")
     case .transition, .countdown:
       advanceStage(at: anchor(after: scheduledEndNs))
     case .breathingPreparation, .firstPhase, .secondPhase:
@@ -916,7 +978,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
 
     switch from {
     case .reminder, .transition:
-      // Reminder re-speaks with a new cap; transition restarts a full gap at now.
+      // Reminder replays from the first cue under a fresh watchdog; transition restarts a full gap.
       enterStage(stageIndex, at: now)
     case .countdown:
       let k = min(beatIndex, max(0, countdownTotal - 1))
@@ -969,8 +1031,10 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   private func stopEverything(emitState: Bool) {
     generation += 1
     segmentToken += 1
-    clock.cancel()                 // reminder cap, transition, countdown, phase clock
+    clock.cancel()                 // reminder watchdog, transition, countdown, phase clock
     teardownAudio()
+    reminderCueIndex = 0
+    reminderLastActivityNs = 0
     plan = nil
     startStages = []
     stageIndex = 0
@@ -1036,6 +1100,11 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       }
       if position == .countdown {
         values["countdownRemaining"] = countdownRemaining
+      }
+      if state == .reminder, plan.reminderMessages.indices.contains(reminderCueIndex) {
+        values["reminderCueIndex"] = reminderCueIndex
+        values["reminderCueCount"] = plan.reminderMessages.count
+        values["reminderCueText"] = plan.reminderMessages[reminderCueIndex]
       }
       let phaseContext = inPhase || pausedInPhase || position == .repCompleted
       if phaseContext, plan.phases.indices.contains(currentPhaseIndex) {
@@ -1351,14 +1420,13 @@ private final class BreathingCuePlayer {
 
 // MARK: - VoiceGuide (§3.3, NFR-10)
 
-/// Korean-only AVSpeechSynthesizer. Three roles: Reminder, Countdown, Rep Count. Its delegate is
-/// used for exactly one thing: the reminder utterance's didFinish may end the reminder stage
-/// (bounded by the engine's cap). Countdown/rep utterances never drive state; didCancel is ignored.
-private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate {
+/// Korean-only AVSpeechSynthesizer. Three roles: Reminder, Countdown, Rep Count. Its delegate's
+/// only stage-ending use is the last reminder utterance's didFinish (via ReminderSpeaker; the
+/// engine's watchdog covers a lost callback). Countdown/rep utterances never drive state.
+private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, ReminderSpeechOutput {
   private let speech = AVSpeechSynthesizer()
-  // Main-confined (compared and cleared only inside the main-queue hop).
-  private var reminderUtterance: AVSpeechUtterance?
-  private var onReminderFinish: (() -> Void)?
+  /// Reminder playback; main-confined (delegate events are hopped to main before reaching it).
+  lazy var reminder = ReminderSpeaker(output: self)
 
   override init() {
     super.init()
@@ -1367,11 +1435,22 @@ private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate {
 
   var hasKoreanVoice: Bool { AVSpeechSynthesisVoice(language: "ko-KR") != nil }
 
-  /// Reminder Voice — spoken once before the countdown; `onFinish` runs on main after it finishes.
-  func speakReminder(_ text: String, onFinish: @escaping () -> Void) {
-    let utterance = speak(text, rate: 0.5)
-    reminderUtterance = utterance
-    onReminderFinish = utterance == nil ? nil : onFinish
+  // MARK: ReminderSpeechOutput
+
+  func stopImmediately() {
+    speech.stopSpeaking(at: .immediate)
+  }
+
+  /// Queues one reminder utterance after whatever is queued, with no added delay (spec §8).
+  func enqueue(_ text: String) -> AnyObject {
+    let utterance = AVSpeechUtterance(string: text)
+    utterance.voice = AVSpeechSynthesisVoice(language: "ko-KR")
+    utterance.rate = 0.5
+    utterance.volume = 1
+    utterance.preUtteranceDelay = 0
+    utterance.postUtteranceDelay = 0
+    speech.speak(utterance)
+    return utterance
   }
 
   /// Countdown Voice — Sino-Korean number per second ("오", "사", "삼", "이", "일").
@@ -1384,10 +1463,9 @@ private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate {
     speak(VoiceGuide.ordinal(count), rate: 0.5)
   }
 
+  /// Clears reminder tracking, then flushes the synthesizer (also silences countdown/rep).
   func stopSpeaking() {
-    reminderUtterance = nil
-    onReminderFinish = nil
-    speech.stopSpeaking(at: .immediate)
+    reminder.stop()
   }
 
   @discardableResult
@@ -1404,14 +1482,22 @@ private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate {
 
   // MARK: AVSpeechSynthesizerDelegate (delegate thread not guaranteed → hop to main)
 
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+    DispatchQueue.main.async { [weak self] in self?.reminder.didStart(utterance) }
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                         willSpeakRangeOfSpeechString characterRange: NSRange,
+                         utterance: AVSpeechUtterance) {
+    DispatchQueue.main.async { [weak self] in self?.reminder.didProgress(utterance) }
+  }
+
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    DispatchQueue.main.async { [weak self] in
-      guard let self, let current = self.reminderUtterance, current === utterance else { return }
-      let finish = self.onReminderFinish
-      self.reminderUtterance = nil
-      self.onReminderFinish = nil
-      finish?()
-    }
+    DispatchQueue.main.async { [weak self] in self?.reminder.didFinish(utterance) }
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    DispatchQueue.main.async { [weak self] in self?.reminder.didCancel(utterance) }
   }
 
   // 순우리말 ordinals 1..20 (§2.5 table).

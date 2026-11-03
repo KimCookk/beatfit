@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rep_breath/exercise.dart';
 
@@ -101,6 +103,67 @@ void main() {
         expect(e.reminderMessages, e.reminders.map((c) => c.text).toList());
         expect(() => e.reminderMessages.add('x'), throwsUnsupportedError);
       }
+    });
+  });
+
+  group('engine separation and old copy (spec §37/§38)', () {
+    const oldPlaceholders = [
+      '가슴을 펴고 바를 밀어낼 준비를 하세요',
+      '바를 잡고 끌어내릴 준비를 하세요',
+      '어깨를 펴고 위로 밀어올릴 준비를 하세요',
+      '발을 디디고 밀어낼 준비를 하세요',
+      '다리를 걸고 접을 준비를 하세요',
+      '팔을 내리고 들어올릴 준비를 하세요',
+      '숨을 들이마시고 앉을 준비를 하세요',
+    ];
+    const exerciseIds = [
+      'chestPress',
+      'latPulldown',
+      'shoulderPress',
+      'legPress',
+      'legCurl',
+      'bicepCurl',
+      'squat',
+    ];
+
+    Iterable<File> sources(String dir, String ext) => Directory(dir)
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith(ext));
+
+    test(
+      'old placeholder reminder strings are gone from lib, test and ios',
+      () {
+        final files = [
+          ...sources('lib', '.dart'),
+          ...sources(
+            'test',
+            '.dart',
+          ).where((f) => !f.path.endsWith('exercise_reminders_test.dart')),
+          ...sources('ios/Runner', '.swift'),
+          ...sources('ios/RunnerTests', '.swift'),
+        ];
+        expect(files, isNotEmpty);
+        for (final f in files) {
+          final text = f.readAsStringSync();
+          for (final old in oldPlaceholders) {
+            expect(text.contains(old), isFalse, reason: '${f.path}: $old');
+          }
+        }
+      },
+    );
+
+    test('AppDelegate.swift holds no cue text, exercise id or legacy key', () {
+      final swift = File('ios/Runner/AppDelegate.swift').readAsStringSync();
+      for (final cues in expectedCues.values) {
+        for (final (_, text) in cues) {
+          expect(swift.contains(text), isFalse, reason: text);
+        }
+      }
+      for (final id in exerciseIds) {
+        expect(swift.contains(id), isFalse, reason: id);
+      }
+      expect(swift.contains('reminderVoiceText'), isFalse);
     });
   });
 }

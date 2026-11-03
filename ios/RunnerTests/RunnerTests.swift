@@ -275,7 +275,7 @@ final class SessionTimelineTests: XCTestCase {
       "transitionIntervalSeconds": NSNumber(value: 1.0),
       "breathingCueEnabled": true,
       "reminderEnabled": true,
-      "reminderVoiceText": "팔을 내리고 들어올릴 준비를 하세요",
+      "reminderMessages": SessionTimelineTests.bicepMessages,
       "isPreview": false,
       "phases": [
         ["id": "active", "type": "active", "displayName": "팔 접기", "beatCount": NSNumber(value: 1),
@@ -320,7 +320,7 @@ final class SessionTimelineTests: XCTestCase {
                      breathingCue: .inhale, metronomeTickSource: "tick_return", completesRep: true),
       ],
       breathingCueEnabled: true, reminderEnabled: true,
-      reminderVoiceText: "팔을 내리고 들어올릴 준비를 하세요", isPreview: false)
+      reminderMessages: SessionTimelineTests.bicepMessages, isPreview: false)
     XCTAssertEqual(SessionTimeline.validatePlan(bicepPlan()), .success(expected))
   }
 
@@ -369,8 +369,60 @@ final class SessionTimelineTests: XCTestCase {
     XCTAssertEqual(decoded(plan("transitionIntervalSeconds", NSNumber(value: 10)))?.transitionMs, 3000)
     XCTAssertEqual(decoded(plan("breathingCueEnabled", nil))?.breathingCueEnabled, true)
     XCTAssertEqual(decoded(plan("reminderEnabled", nil))?.reminderEnabled, false)
-    XCTAssertEqual(decoded(plan("reminderVoiceText", NSNull()))?.reminderVoiceText, nil)
+    XCTAssertEqual(decoded(plan("reminderMessages", NSNull()))?.reminderMessages, [])
   }
+
+  // MARK: validatePlan reminderMessages (exercise-reminders design §3, §9.2 #9)
+
+  func testReminderMessagesMissingOrNullIsEmpty() {
+    XCTAssertEqual(decoded(plan("reminderMessages", nil))?.reminderMessages, [])
+    XCTAssertEqual(decoded(plan("reminderMessages", NSNull()))?.reminderMessages, [])
+  }
+
+  func testReminderMessagesRejectsWrongTypes() {
+    XCTAssertEqual(rejection(plan("reminderMessages", "text")), .invalid("reminderMessages"))
+    XCTAssertEqual(rejection(plan("reminderMessages", ["a", NSNumber(value: 1)] as [Any])),
+                   .invalid("reminderMessages"))
+  }
+
+  func testReminderMessagesTrimsAndDropsBlanks() {
+    XCTAssertEqual(decoded(plan("reminderMessages", ["  a ", " ", ""]))?.reminderMessages, ["a"])
+  }
+
+  func testReminderMessagesCountBound() {
+    let eight = (1...8).map { "m\($0)" }
+    XCTAssertEqual(decoded(plan("reminderMessages", eight))?.reminderMessages, eight)
+    XCTAssertEqual(rejection(plan("reminderMessages", eight + ["m9"])), .invalid("reminderMessages"))
+  }
+
+  func testReminderMessagesLengthBound() {
+    let ok = String(repeating: "가", count: 120)
+    XCTAssertEqual(decoded(plan("reminderMessages", [ok]))?.reminderMessages, [ok])
+    XCTAssertEqual(rejection(plan("reminderMessages", [ok + "가"])), .invalid("reminderMessages"))
+  }
+
+  func testReminderMessagesPreserveOrder() {
+    let four = [
+      "발바닥 전체로 바닥을 단단하게 누르고 서주세요.",
+      "숨을 들이마시고 배 주변을 단단하게 만들어 몸통을 고정해주세요.",
+      "내려갈 때 무릎은 발끝이 향하는 방향을 따라 움직여주세요.",
+      "올라올 때 엉덩이를 먼저 들어 올리기보다 머리를 천장 쪽으로 올린다고 생각해주세요.",
+    ]
+    XCTAssertEqual(decoded(plan("reminderMessages", four))?.reminderMessages, four)
+  }
+
+  func testLegacyReminderVoiceTextIsIgnored() {
+    var map = bicepPlan()
+    map["reminderMessages"] = nil
+    map["reminderVoiceText"] = "legacy"
+    XCTAssertEqual(decoded(map)?.reminderMessages, [])
+  }
+
+  static let bicepMessages = [
+    "몸통을 세우고 팔꿈치를 몸 옆에 편안하게 고정해주세요.",
+    "손목은 꺾지 않고 팔꿈치가 앞뒤로 움직이지 않게 해주세요.",
+    "손으로 무게를 들어 올리기보다 팔꿈치를 접어서 아래팔을 끌어올린다고 생각해주세요.",
+  ]
 }
 final class FakeSpeechOutput: ReminderSpeechOutput {
   private(set) var enqueued: [String] = []
