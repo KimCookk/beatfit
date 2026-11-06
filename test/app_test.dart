@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rep_breath/exercise.dart';
@@ -546,4 +547,57 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  group('wheel picker', () {
+    Future<void> openInterval(WidgetTester tester) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+      );
+      await tester.ensureVisible(find.text('1.0초'));
+      await tester.tap(find.text('1.0초'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('tapping the value opens the wheel', (tester) async {
+      await openInterval(tester);
+      expect(find.byType(CupertinoPicker), findsOneWidget);
+      expect(find.text('완료'), findsOneWidget);
+    });
+
+    testWidgets('selecting a value and pressing 완료 applies it', (tester) async {
+      await openInterval(tester);
+      // Item extent 44: drag up by two items → 1.0초 + 0.2 = 1.2초.
+      await tester.drag(find.byType(CupertinoPicker), const Offset(0, -88));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('완료'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoPicker), findsNothing);
+      expect(find.text('1.2초'), findsOneWidget);
+      expect(find.text('1 : 2 · 1회 3.6초'), findsOneWidget);
+    });
+
+    testWidgets('dismissing without 완료 keeps the value', (tester) async {
+      await openInterval(tester);
+      await tester.drag(find.byType(CupertinoPicker), const Offset(0, -88));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoPicker), findsNothing);
+      expect(find.text('1.0초'), findsOneWidget);
+    });
+
+    testWidgets('countdown wheel offers 0..15', (tester) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+      );
+      await tester.ensureVisible(find.text('5초'));
+      await tester.tap(find.text('5초'));
+      await tester.pumpAndSettle();
+      final picker = tester.widget<CupertinoPicker>(
+        find.byType(CupertinoPicker),
+      );
+      expect(picker.childDelegate.estimatedChildCount, 16);
+    });
+  });
 }

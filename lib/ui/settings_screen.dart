@@ -1,4 +1,6 @@
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../exercise.dart';
 import '../session_plan.dart';
@@ -509,6 +511,7 @@ class _StepperSetting extends StatelessWidget {
     final prefix = tooltip ?? label;
     return Semantics(
       container: true,
+      explicitChildNodes: true,
       label: '$prefix ${format(value)}',
       child: DecoratedBox(
         decoration: const BoxDecoration(
@@ -565,14 +568,28 @@ class _StepperSetting extends StatelessWidget {
                               : null,
                         ),
                         Expanded(
-                          child: ExcludeSemantics(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                format(value),
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
+                          child: Semantics(
+                            button: true,
+                            enabled: enabled,
+                            excludeSemantics: true,
+                            label: '$prefix ${format(value)}, 탭하여 선택',
+                            onTap: enabled ? () => _pick(context) : null,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: enabled ? () => _pick(context) : null,
+                              child: SizedBox(
+                                height: 44,
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      format(value),
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -597,6 +614,25 @@ class _StepperSetting extends StatelessWidget {
     );
   }
 
+  Future<void> _pick(BuildContext context) async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: RepTheme.panel,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _WheelSheet(
+        title: label,
+        value: value,
+        min: min,
+        max: max,
+        format: format,
+      ),
+    );
+    if (picked != null && picked != value) onChange(picked);
+  }
+
   Widget _step(String glyph, String label, VoidCallback? action) => SizedBox(
     width: 44,
     height: 44,
@@ -612,6 +648,94 @@ class _StepperSetting extends StatelessWidget {
               ? RepTheme.muted.withValues(alpha: 0.3)
               : RepTheme.muted,
         ),
+      ),
+    ),
+  );
+}
+
+/// Bottom sheet with a wheel over min..max. Pops the chosen value on 완료;
+/// any other dismissal returns null (change discarded).
+class _WheelSheet extends StatefulWidget {
+  const _WheelSheet({
+    required this.title,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.format,
+  });
+
+  final String title;
+  final int value;
+  final int min;
+  final int max;
+  final String Function(int value) format;
+
+  @override
+  State<_WheelSheet> createState() => _WheelSheetState();
+}
+
+class _WheelSheetState extends State<_WheelSheet> {
+  late int _selected = widget.value;
+  late final FixedExtentScrollController _controller =
+      FixedExtentScrollController(initialItem: widget.value - widget.min);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            widget.title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+          SizedBox(
+            height: 200,
+            child: CupertinoPicker(
+              scrollController: _controller,
+              itemExtent: 44,
+              looping: false,
+              backgroundColor: RepTheme.panel,
+              selectionOverlay: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: RepTheme.selected.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onSelectedItemChanged: (i) {
+                HapticFeedback.selectionClick();
+                _selected = widget.min + i;
+              },
+              children: [
+                for (var v = widget.min; v <= widget.max; v++)
+                  Center(
+                    child: Text(
+                      widget.format(v),
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: RepTheme.foreground,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          RepActionButton(
+            label: '완료',
+            primary: true,
+            height: 56,
+            onPressed: () => Navigator.of(context).pop(_selected),
+          ),
+        ],
       ),
     ),
   );
