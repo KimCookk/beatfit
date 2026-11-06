@@ -418,69 +418,6 @@ final class SessionTimelineTests: XCTestCase {
     XCTAssertEqual(decoded(map)?.reminderMessages, [])
   }
 
-  // MARK: Guidance (동작 안내) validation
-  private func planWithGuidanceText(_ value: Any?) -> [String: Any] {
-    var map = bicepPlan()
-    var phases = map["phases"] as! [[String: Any]]
-    phases[0]["guidanceText"] = value
-    map["phases"] = phases
-    return map
-  }
-  func testGuidanceAcceptedAndDecoded() {
-    var map = bicepPlan()
-    var phases = map["phases"] as! [[String: Any]]
-    phases[0]["guidanceText"] = "팔 접기"
-    phases[1]["guidanceText"] = "팔 내리기"
-    map["phases"] = phases
-    let plan = decoded(map)
-    XCTAssertEqual(plan?.phases.map { $0.guidanceText }, ["팔 접기", "팔 내리기"])
-    XCTAssertEqual(plan?.guidanceCueEnabled, true)
-  }
-  func testGuidanceTextRejectsNonString() {
-    XCTAssertEqual(rejection(planWithGuidanceText(NSNumber(value: 5))), .invalid("guidanceText"))
-  }
-  func testGuidanceTextLengthBound() {
-    let ok = String(repeating: "가", count: 24)
-    XCTAssertEqual(decoded(planWithGuidanceText(ok))?.phases[0].guidanceText, ok)
-    XCTAssertEqual(rejection(planWithGuidanceText(ok + "가")), .invalid("guidanceText"))
-    XCTAssertEqual(decoded(planWithGuidanceText("  " + ok + "  "))?.phases[0].guidanceText, ok)
-  }
-  func testGuidanceTextMissingNullBlankIsNoCue() {
-    XCTAssertEqual(decoded(bicepPlan())?.phases[0].guidanceText, "")
-    XCTAssertEqual(decoded(planWithGuidanceText(NSNull()))?.phases[0].guidanceText, "")
-    XCTAssertEqual(decoded(planWithGuidanceText("   "))?.phases[0].guidanceText, "")
-  }
-  func testGuidanceCueEnabledDefaultsTrueAndRejectsNonBool() {
-    XCTAssertEqual(decoded(bicepPlan())?.guidanceCueEnabled, true)
-    XCTAssertEqual(decoded(plan("guidanceCueEnabled", false))?.guidanceCueEnabled, false)
-    XCTAssertEqual(rejection(plan("guidanceCueEnabled", "yes")), .invalid("guidanceCueEnabled"))
-    XCTAssertEqual(rejection(plan("guidanceCueEnabled", NSNumber(value: 1))),
-                   .invalid("guidanceCueEnabled"))
-  }
-  func testDecodeRoundTripWithGuidanceDisabled() {
-    var map = plan("guidanceCueEnabled", false)
-    var phases = map["phases"] as! [[String: Any]]
-    phases[0]["guidanceText"] = "팔 접기"
-    phases[1]["guidanceText"] = "팔 내리기"
-    map["phases"] = phases
-    let p = decoded(map)
-    XCTAssertEqual(p?.guidanceCueEnabled, false)
-    XCTAssertEqual(p?.phases.map { $0.guidanceText }, ["팔 접기", "팔 내리기"])
-  }
-  func testGuidanceStillValidTruthTable() {
-    let t = StageTicket(generation: 3, segment: 7)
-    func valid(_ ticket: StageTicket, phase: Bool = true, remaining: Int64) -> Bool {
-      SessionTimeline.guidanceStillValid(ticket: ticket, current: t, isPhaseState: phase,
-                                         remainingNs: remaining)
-    }
-    XCTAssertTrue(valid(t, remaining: 300_000_000))
-    XCTAssertTrue(valid(t, remaining: 9_000_000_000))
-    XCTAssertFalse(valid(t, remaining: 299_999_999))
-    XCTAssertFalse(valid(t, remaining: -5))
-    XCTAssertFalse(valid(t, phase: false, remaining: 9_000_000_000))
-    XCTAssertFalse(valid(StageTicket(generation: 2, segment: 7), remaining: 9_000_000_000))
-    XCTAssertFalse(valid(StageTicket(generation: 3, segment: 8), remaining: 9_000_000_000))
-  }
   static let bicepMessages = [
     "몸통을 세우고 팔꿈치를 몸 옆에 편안하게 고정해주세요.",
     "손목은 꺾지 않고 팔꿈치가 앞뒤로 움직이지 않게 해주세요.",

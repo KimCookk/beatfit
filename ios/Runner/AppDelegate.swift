@@ -95,9 +95,6 @@ struct WorkoutPhase: Equatable {
   let breathingCue: BreathingCue
   let metronomeTickSource: String
   let completesRep: Bool
-  /// Spoken at phase start (동작 안내); "" = no cue. `var` + default so the memberwise init
-  /// keeps it as an optional trailing parameter.
-  var guidanceText: String = ""
 }
 
 struct DecodedPlan: Equatable {
@@ -109,7 +106,6 @@ struct DecodedPlan: Equatable {
   let reminderEnabled: Bool
   let reminderMessages: [String]           // ordered, trimmed, non-blank; [] = no reminder
   let isPreview: Bool
-  var guidanceCueEnabled: Bool = true
 }
 
 /// Associated value = offending wire key, e.g. .invalid("beatIntervalSeconds").
@@ -294,8 +290,7 @@ enum SessionTimeline {
           beatCount: Int(min(16.0, beats)),
           breathingCue: cue,
           metronomeTickSource: try string(raw, "metronomeTickSource") ?? "",
-          completesRep: try bool(raw, "completesRep") ?? false,
-          guidanceText: try guidanceText(raw)))
+          completesRep: try bool(raw, "completesRep") ?? false))
       }
 
       let countdown = try integral(map, "countdownSeconds") ?? 0
@@ -317,8 +312,7 @@ enum SessionTimeline {
         breathingCueEnabled: try bool(map, "breathingCueEnabled") ?? true,
         reminderEnabled: try bool(map, "reminderEnabled") ?? false,
         reminderMessages: reminderMessages,
-        isPreview: try bool(map, "isPreview") ?? false,
-        guidanceCueEnabled: try bool(map, "guidanceCueEnabled") ?? true))
+        isPreview: try bool(map, "isPreview") ?? false))
     } catch let rejection as PlanRejection {
       return .failure(rejection)
     } catch {
@@ -376,17 +370,6 @@ enum SessionTimeline {
     return out
   }
 
-  /// Phase guidance text (동작 안내): missing / null / blank → "" (no cue); non-String → invalid;
-  /// longer than `guidanceMaxChars` Characters after trimming → invalid (rejected, never
-  /// truncated). The trimmed text is stored. The Dart catalog cap (20 runes) is never looser.
-  private static func guidanceText(_ raw: [String: Any]) throws -> String {
-    guard let value = present(raw["guidanceText"]) else { return "" }
-    guard let text = value as? String else { throw PlanRejection.invalid("guidanceText") }
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard trimmed.count <= guidanceMaxChars else { throw PlanRejection.invalid("guidanceText") }
-    return trimmed
-  }
-
   /// Must be a Boolean NSNumber (Swift Bool / Flutter bool); numbers 0/1 are rejected.
   private static func bool(_ map: [String: Any], _ key: String) throws -> Bool? {
     guard let value = present(map[key]) else { return nil }
@@ -409,8 +392,6 @@ extension SessionTimeline {
   static let reminderMaxMessages = 8
   /// ≥ 2.5× the longest catalog message; bounds the stall margin below.
   static let reminderMaxMessageChars = 120
-  /// Max Characters of one phase's guidance text (Dart catalog cap is 20).
-  static let guidanceMaxChars = 24
   /// No speech progress for this long while in the reminder stage = lost callback.
   static let reminderStallTimeoutNs: UInt64 = 30_000_000_000
   /// Constant backstop end of the reminder segment. Not derived from the text.
@@ -427,15 +408,6 @@ extension SessionTimeline {
   static func acceptsReminderCallback(_ ticket: StageTicket, current: StageTicket,
                                       inReminder: Bool) -> Bool {
     ticket == current && inReminder
-  }
-
-  /// The ONLY rule deciding whether a (possibly queued) guidance cue may still start: it
-  /// must belong to the current stage, the engine must be in a workout phase state, and at
-  /// least `minRemainingNs` of the phase must be left. Pure.
-  static func guidanceStillValid(ticket: StageTicket, current: StageTicket,
-                                 isPhaseState: Bool, remainingNs: Int64,
-                                 minRemainingNs: UInt64 = 300_000_000) -> Bool {
-    ticket == current && isPhaseState && remainingNs >= Int64(minRemainingNs)
   }
 
   /// True when more than `reminderStallTimeoutNs` passed since the last speech activity.
@@ -674,7 +646,6 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       "countdownSeconds": Int(countdown),
       "reminderEnabled": values["reminderEnabled"] as? Bool ?? false,
       "breathingCueEnabled": values["breathingCueEnabled"] as? Bool ?? true,
-      "guidanceCueEnabled": values["guidanceCueEnabled"] as? Bool ?? true,
     ]
   }
 
