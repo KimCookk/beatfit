@@ -50,54 +50,62 @@ void main() {
   });
 
   group('buildPlan — Squat (bracing as data)', () {
-    test(
-      'produces [bracing 2 @1.0 inhale, active 3 none, return 1 exhale]',
-      () {
-        final cfg = ExerciseSessionConfiguration(exerciseId: 'squat');
-        final plan = buildPlan(ExerciseRepository.byId('squat'), cfg);
+    test('produces [bracing 2 @1.0 inhale, active 3 none, return 1 exhale]', () {
+      final cfg = ExerciseSessionConfiguration(exerciseId: 'squat');
+      final plan = buildPlan(ExerciseRepository.byId('squat'), cfg);
 
-        expect(plan.phases.map((p) => p.id).toList(), [
-          'bracing',
-          'active',
-          'return',
-        ]);
-        expect(plan.phases.map((p) => p.type).toList(), [
-          PhaseType.breathingPreparation,
-          PhaseType.active,
-          PhaseType.returnMovement,
-        ]);
-        expect(plan.phases.map((p) => p.beatCount).toList(), [2, 3, 1]);
-        expect(plan.phases.map((p) => p.breathingCue).toList(), [
-          BreathingCue.inhale,
-          BreathingCue.none,
-          BreathingCue.exhale,
-        ]);
-        expect(plan.phases.map((p) => p.displayName).toList(), [
-          '숨 들이쉬기 준비',
-          '내려가기',
-          '올라오기',
-        ]);
-        // Metronome still ticks through the silent descend phase.
-        expect(plan.phases[1].metronomeTickSource, 'tick_active');
-        expect(plan.phases.map((p) => p.completesRep).toList(), [
-          false,
-          false,
-          true,
-        ]);
+      expect(plan.phases.map((p) => p.id).toList(), [
+        'bracing',
+        'active',
+        'return',
+      ]);
+      expect(plan.phases.map((p) => p.type).toList(), [
+        PhaseType.breathingPreparation,
+        PhaseType.active,
+        PhaseType.returnMovement,
+      ]);
+      expect(plan.phases.map((p) => p.beatCount).toList(), [2, 3, 1]);
+      expect(plan.phases.map((p) => p.breathingCue).toList(), [
+        BreathingCue.inhale,
+        BreathingCue.none,
+        BreathingCue.exhale,
+      ]);
+      expect(plan.phases.map((p) => p.displayName).toList(), [
+        '숨 들이쉬기 준비',
+        '내려가기',
+        '올라오기',
+      ]);
+      // No tick during preparation (breathing sound only); descend/ascend tick.
+      expect(plan.phases.map((p) => p.metronomeTickSource).toList(), [
+        '',
+        'tick_active',
+        'tick_return',
+      ]);
+      expect(plan.phases.map((p) => p.completesRep).toList(), [
+        false,
+        false,
+        true,
+      ]);
+    });
+
+    test(
+      'prep beats are the user ratio (default 2), independent of interval',
+      () {
+        for (final tenths in [5, 7, 10, 15, 20]) {
+          final cfg = ExerciseSessionConfiguration(
+            exerciseId: 'squat',
+            beatIntervalTenths: tenths,
+          );
+          final plan = buildPlan(ExerciseRepository.byId('squat'), cfg);
+          expect(plan.phases[0].beatCount, 2, reason: 'tenths $tenths');
+          final five = buildPlan(
+            ExerciseRepository.byId('squat'),
+            cfg.withPhaseBeats(prep: 5),
+          );
+          expect(five.phases[0].beatCount, 5, reason: 'tenths $tenths');
+        }
       },
     );
-
-    test('bracing beats are ceil(2.0 s / interval)', () {
-      final expected = {5: 4, 7: 3, 10: 2, 15: 2, 20: 1};
-      expected.forEach((tenths, beats) {
-        final cfg = ExerciseSessionConfiguration(
-          exerciseId: 'squat',
-          beatIntervalTenths: tenths,
-        );
-        final plan = buildPlan(ExerciseRepository.byId('squat'), cfg);
-        expect(plan.phases[0].beatCount, beats, reason: 'tenths $tenths');
-      });
-    });
   });
 
   group('buildPlan — exercise-agnostic native', () {

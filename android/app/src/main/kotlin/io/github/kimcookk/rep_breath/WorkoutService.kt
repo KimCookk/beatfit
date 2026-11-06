@@ -57,7 +57,7 @@ object RepAudio {
         check(edit.commit()) { "Could not save settings" }
     }
 
-    /** Sanitized {id: [first, second]} (keys 1..64 chars, ≤ 32 entries, beats 1..5) as JSON. */
+    /** Sanitized {id: [first, second, prep?]} (keys 1..64 chars, ≤ 32 entries, beats 1..5) as JSON. */
     private fun encodeBeatCounts(raw: Any?): String {
         val json = JSONObject()
         val map = raw as? Map<*, *> ?: return json.toString()
@@ -65,10 +65,10 @@ object RepAudio {
             if (json.length() >= 32) break
             if (key.isEmpty() || key.length > 64) continue
             val pair = map[key] as? List<*> ?: continue
-            if (pair.size != 2) continue
+            if (pair.size != 2 && pair.size != 3) continue
             val beats = pair.mapNotNull { (it as? Number)?.toDouble()?.takeIf { d -> d.isFinite() } }
                 .map { Math.round(it.coerceIn(1.0, 5.0)).toInt() }
-            if (beats.size == 2) json.put(key, JSONArray(beats))
+            if (beats.size == pair.size) json.put(key, JSONArray(beats))
         }
         return json.toString()
     }
@@ -81,8 +81,8 @@ object RepAudio {
             val result = mutableMapOf<String, List<Int>>()
             for (key in json.keys()) {
                 val array = json.optJSONArray(key) ?: continue
-                if (array.length() != 2) continue
-                result[key] = listOf(array.getInt(0), array.getInt(1))
+                if (array.length() != 2 && array.length() != 3) continue
+                result[key] = List(array.length()) { array.getInt(it) }
             }
             result
         } catch (e: JSONException) {

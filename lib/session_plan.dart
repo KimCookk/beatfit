@@ -7,10 +7,6 @@ import 'exercise.dart';
 /// as `SessionPlan.transitionIntervalSeconds`.
 const Duration workoutTransitionInterval = Duration(seconds: 1);
 
-/// Minimum length of the squat bracing preparation phase in tenths of a
-/// second; `buildPlan` turns it into `ceil(20 / tenths)` beats (design §1.5).
-const int kBracingPrepMinTenthsOfSecond = 20;
-
 /// The session lifecycle state reported by native (design §1.1). Serialized as
 /// the enum's lowercase `name`. `unsupported` is emitted only by the Android
 /// stub; `completed` is reserved for a future fixed-rep mode (not reached in
@@ -56,7 +52,7 @@ class WorkoutPhase {
   final String id; // 'active' | 'return' | 'bracing'
   final PhaseType type; // active | returnMovement | breathingPreparation
   final String displayName; // action-language label native echoes back
-  final int beatCount; // 1..5 (bracing: 1..4)
+  final int beatCount; // 1..5
   final BreathingCue breathingCue; // inhale | exhale | hold | none
   final String metronomeTickSource; // asset key, e.g. "tick_active"
   final bool completesRep; // true on the phase that increments the rep count
@@ -239,17 +235,21 @@ class SessionSnapshot {
 }
 
 /// Resolves the metronome tick asset for a phase type (design §3.3):
-/// active & breathingPreparation → tick_active; returnMovement → tick_return.
-String _tickSourceFor(PhaseType type) =>
-    type == PhaseType.returnMovement ? 'tick_return' : 'tick_active';
+/// active → tick_active; returnMovement → tick_return; breathingPreparation →
+/// '' (no tick, only the breathing cue; native treats it as a silent no-op).
+String _tickSourceFor(PhaseType type) => switch (type) {
+  PhaseType.active => 'tick_active',
+  PhaseType.returnMovement => 'tick_return',
+  PhaseType.breathingPreparation => '',
+};
 
 /// Converts an [Exercise] + [ExerciseSessionConfiguration] into a fully
 /// resolved [SessionPlan] (design §1.6). This is the only place exercise
 /// knowledge becomes a plan.
 ///
 /// - Beats: `firstPhaseBeatCount` for the `active` phase, `secondPhaseBeatCount`
-///   for the `returnMovement` phase, and `ceil(20 / tenths)` for a
-///   `breathingPreparation` phase (design §1.5). Native owns duration math.
+///   for the `returnMovement` phase, and `prepPhaseBeatCount` for a
+///   `breathingPreparation` phase (user ratio 1..5, default 2). Native owns duration math.
 /// - `completesRep` is set on the `returnMovement` phase.
 /// - `transitionIntervalSeconds` always comes from [workoutTransitionInterval].
 /// - `reminderMessages` is filled only when `reminderEnabled && !isPreview`.
@@ -258,7 +258,6 @@ SessionPlan buildPlan(
   ExerciseSessionConfiguration cfg, {
   bool isPreview = false,
 }) {
-  final tenths = cfg.beatIntervalTenths;
   final phases = <WorkoutPhase>[
     for (final phase in exercise.breathingPattern.template)
       WorkoutPhase(
@@ -268,8 +267,7 @@ SessionPlan buildPlan(
         beatCount: switch (phase.type) {
           PhaseType.active => cfg.firstPhaseBeatCount,
           PhaseType.returnMovement => cfg.secondPhaseBeatCount,
-          PhaseType.breathingPreparation =>
-            (kBracingPrepMinTenthsOfSecond + tenths - 1) ~/ tenths,
+          PhaseType.breathingPreparation => cfg.prepPhaseBeatCount,
         },
         breathingCue: phase.breathingCue,
         metronomeTickSource: _tickSourceFor(phase.type),

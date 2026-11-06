@@ -81,7 +81,7 @@ void main() {
       final prep = squat.breathingPattern.template.first;
       expect(prep.id, 'bracing');
       expect(prep.displayName, '숨 들이쉬기 준비');
-      expect(prep.defaultBeatCount, isNull);
+      expect(prep.defaultBeatCount, 2);
     });
 
     test(

@@ -433,8 +433,26 @@ void main() {
         tester,
         ExerciseSessionConfiguration(exerciseId: 'squat'),
       );
-      // 3 : 1 plus ceil(2.0 / 1.0) = 2 preparation beats → 6 × 1.0초.
-      expect(summaryText(tester), '3 : 1 · 1회 6.0초');
+      // prep 2 : descend 3 : ascend 1 → 6 × 1.0초.
+      expect(summaryText(tester), '2 : 3 : 1 · 1회 6.0초');
+    });
+    testWidgets('squat prep stepper updates the summary', (tester) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'squat'),
+      );
+      final plus = find.byTooltip('숨 들이쉬기 준비 비율 늘리기');
+      await tester.ensureVisible(plus);
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      expect(summaryText(tester), '3 : 3 : 1 · 1회 7.0초');
+    });
+    testWidgets('non-prep exercises have no prep stepper', (tester) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+      );
+      expect(find.byTooltip('숨 들이쉬기 준비 비율 늘리기'), findsNothing);
     });
 
     testWidgets('updates live when a ratio stepper changes', (tester) async {

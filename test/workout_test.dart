@@ -31,6 +31,7 @@ void main() {
     test('catalog default beats follow the selected exercise', () {
       final squat = ExerciseSessionConfiguration(exerciseId: 'squat');
       expect(squat.phaseBeats, const PhaseBeats(3, 1));
+      expect(squat.prepPhaseBeatCount, 2);
       expect(squat.firstPhaseBeatCount, 3);
       expect(squat.secondPhaseBeatCount, 1);
     });
@@ -113,6 +114,29 @@ void main() {
       expect(fromMap.phaseBeatCounts['squat'], const PhaseBeats(5, 1));
     });
 
+    test(
+      'prep ratio: legacy 2-entry settings default to 2; 3-entry persists',
+      () {
+        final legacy = ExerciseSessionConfiguration.fromMap({
+          'exerciseId': 'squat',
+          'phaseBeatCounts': {
+            'squat': [4, 2],
+          },
+        });
+        expect(legacy.phaseBeats, const PhaseBeats(4, 2, 2));
+        final withPrep = legacy.withPhaseBeats(prep: 4);
+        expect(withPrep.prepPhaseBeatCount, 4);
+        final restored = ExerciseSessionConfiguration.fromMap(withPrep.toMap());
+        expect(restored.phaseBeats, const PhaseBeats(4, 2, 4));
+        final clamped = ExerciseSessionConfiguration.fromMap({
+          'exerciseId': 'squat',
+          'phaseBeatCounts': {
+            'squat': [3, 1, 99],
+          },
+        });
+        expect(clamped.prepPhaseBeatCount, 5);
+      },
+    );
     test('countdown 0 is allowed', () {
       expect(
         ExerciseSessionConfiguration(countdownSeconds: 0).countdownSeconds,

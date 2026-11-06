@@ -187,6 +187,20 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                         '동작 사이의 시간 비율을 정해요',
                         style: TextStyle(fontSize: 11, color: RepTheme.muted),
                       ),
+                      if (exercise.breathingPattern.preparationPhase
+                          case final prep?)
+                        _StepperSetting(
+                          label: prep.displayName,
+                          tooltip: '${prep.displayName} 비율',
+                          value: widget.config.prepPhaseBeatCount,
+                          min: ExerciseSessionConfiguration.beatCountMin,
+                          max: ExerciseSessionConfiguration.beatCountMax,
+                          enabled: !widget.busy,
+                          format: (n) => '$n',
+                          onChange: (v) => widget.onChange(
+                            widget.config.withPhaseBeats(prep: v),
+                          ),
+                        ),
                       _StepperSetting(
                         label: exercise.firstPhaseLabel,
                         tooltip: '${exercise.firstPhaseLabel} 비율',
@@ -421,20 +435,17 @@ class _RatioSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final a = config.firstPhaseBeatCount;
-    final b = config.secondPhaseBeatCount;
-    final beats = buildPlan(
-      exercise,
-      config,
-    ).phases.fold<int>(0, (sum, p) => sum + p.beatCount);
+    final plan = buildPlan(exercise, config);
+    final ratios = [for (final p in plan.phases) p.beatCount];
+    final beats = ratios.fold<int>(0, (sum, n) => sum + n);
     final tenths = config.beatIntervalTenths * beats;
     final seconds = '${tenths ~/ 10}.${tenths % 10}';
     return Semantics(
       container: true,
-      label: '비율 $a 대 $b, 1회 $seconds초',
+      label: '비율 ${ratios.join(' 대 ')}, 1회 $seconds초',
       excludeSemantics: true,
       child: Text(
-        '$a : $b · 1회 $seconds초',
+        '${ratios.join(' : ')} · 1회 $seconds초',
         key: const ValueKey('ratio-summary'),
         style: const TextStyle(
           fontSize: 12,

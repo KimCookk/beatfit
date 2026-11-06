@@ -25,7 +25,7 @@ class ExercisePhase {
   final String displayName; // action language, e.g. "밀기"
   final BreathingCue breathingCue;
 
-  /// Catalog default beat count; null for the non-adjustable bracing phase.
+  /// Catalog default beat count of an adjustable phase.
   final int? defaultBeatCount;
 }
 
@@ -50,23 +50,26 @@ class ReminderCue {
   String toString() => 'ReminderCue($id)';
 }
 
-/// Per-exercise beat counts of the two adjustable phases (design §1.3).
+/// Per-exercise beat counts of the adjustable phases (design §1.3). [prep] is
+/// the breathingPreparation ratio; it only matters for exercises whose pattern
+/// has a preparation phase and defaults to [defaultPrep] otherwise.
 @immutable
 class PhaseBeats {
-  const PhaseBeats(this.first, this.second);
-
+  const PhaseBeats(this.first, this.second, [this.prep = defaultPrep]);
+  static const defaultPrep = 2;
   final int first;
   final int second;
-
+  final int prep;
   @override
   bool operator ==(Object other) =>
-      other is PhaseBeats && other.first == first && other.second == second;
-
+      other is PhaseBeats &&
+      other.first == first &&
+      other.second == second &&
+      other.prep == prep;
   @override
-  int get hashCode => Object.hash(first, second);
-
+  int get hashCode => Object.hash(first, second, prep);
   @override
-  String toString() => 'PhaseBeats($first, $second)';
+  String toString() => 'PhaseBeats($first, $second, $prep)';
 }
 
 /// The ordered phase template for an exercise, expressed purely as data
@@ -109,12 +112,14 @@ class BreathingPattern {
     required String ascendLabel,
     required int descendBeats,
     required int ascendBeats,
+    int prepBeats = PhaseBeats.defaultPrep,
   }) : this._(<ExercisePhase>[
          ExercisePhase(
            id: 'bracing',
            type: PhaseType.breathingPreparation,
            displayName: preparationLabel,
            breathingCue: BreathingCue.inhale,
+           defaultBeatCount: prepBeats,
          ),
          ExercisePhase(
            id: 'active',
@@ -134,6 +139,14 @@ class BreathingPattern {
 
   /// Ordered phases that define types, cues, and labels as DATA.
   final List<ExercisePhase> template;
+
+  /// The breathingPreparation phase, or null when the pattern has none.
+  ExercisePhase? get preparationPhase {
+    for (final p in template) {
+      if (p.type == PhaseType.breathingPreparation) return p;
+    }
+    return null;
+  }
 
   /// First non-preparation phase (the `active` phase). Source of the first
   /// action-language label.
@@ -185,6 +198,8 @@ class Exercise {
   PhaseBeats get defaultBeats => PhaseBeats(
     breathingPattern.firstNonPrepPhase.defaultBeatCount ?? 1,
     breathingPattern.secondNonPrepPhase.defaultBeatCount ?? 1,
+    breathingPattern.preparationPhase?.defaultBeatCount ??
+        PhaseBeats.defaultPrep,
   );
 }
 
@@ -434,6 +449,7 @@ class ExerciseSessionConfiguration {
 
   int get firstPhaseBeatCount => phaseBeats.first; // spec §20 accessor
   int get secondPhaseBeatCount => phaseBeats.second; // spec §20 accessor
+  int get prepPhaseBeatCount => phaseBeats.prep;
 
   static int _clampBeat(int v) => v.clamp(beatCountMin, beatCountMax);
 
@@ -441,7 +457,11 @@ class ExerciseSessionConfiguration {
     final out = <String, PhaseBeats>{};
     raw.forEach((id, beats) {
       if (ExerciseRepository.items.any((e) => e.id == id)) {
-        out[id] = PhaseBeats(_clampBeat(beats.first), _clampBeat(beats.second));
+        out[id] = PhaseBeats(
+          _clampBeat(beats.first),
+          _clampBeat(beats.second),
+          _clampBeat(beats.prep),
+        );
       }
     });
     return Map.unmodifiable(out);
@@ -460,11 +480,19 @@ class ExerciseSessionConfiguration {
     final rawBeats = values['phaseBeatCounts'];
     if (rawBeats is Map) {
       rawBeats.forEach((key, value) {
-        if (key is! String || value is! List || value.length != 2) return;
+        // Two entries = pre-prep-ratio installs; the prep ratio defaults to 2.
+        if (key is! String ||
+            value is! List ||
+            (value.length != 2 && value.length != 3)) {
+          return;
+        }
         final first = _intOrNull(value[0]);
         final second = _intOrNull(value[1]);
-        if (first == null || second == null) return;
-        beats[key] = PhaseBeats(first, second);
+        final prep = value.length == 3
+            ? _intOrNull(value[2])
+            : PhaseBeats.defaultPrep;
+        if (first == null || second == null || prep == null) return;
+        beats[key] = PhaseBeats(first, second, prep);
       });
     }
     final exerciseId = values['exerciseId'];
@@ -488,7 +516,7 @@ class ExerciseSessionConfiguration {
     'beatIntervalSeconds': beatIntervalSeconds,
     'phaseBeatCounts': {
       for (final e in phaseBeatCounts.entries)
-        e.key: [e.value.first, e.value.second],
+        e.key: [e.value.first, e.value.second, e.value.prep],
     },
     'countdownSeconds': countdownSeconds,
     'reminderEnabled': reminderEnabled,
@@ -511,7 +539,11 @@ class ExerciseSessionConfiguration {
   );
 
   /// Sets the beat counts of the CURRENTLY SELECTED exercise only.
-  ExerciseSessionConfiguration withPhaseBeats({int? first, int? second}) {
+  ExerciseSessionConfiguration withPhaseBeats({
+    int? first,
+    int? second,
+    int? prep,
+  }) {
     final current = phaseBeats;
     return ExerciseSessionConfiguration(
       exerciseId: exerciseId,
@@ -521,6 +553,7 @@ class ExerciseSessionConfiguration {
         exerciseId: PhaseBeats(
           first ?? current.first,
           second ?? current.second,
+          prep ?? current.prep,
         ),
       },
       countdownSeconds: countdownSeconds,

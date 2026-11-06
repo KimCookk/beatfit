@@ -628,15 +628,15 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     let tenths = min(20.0, max(5.0, (min(100.0, max(-100.0, intervalSeconds)) * 10).rounded()))
     let countdown = number(values["countdownSeconds"]).map { min(15.0, max(0.0, $0.rounded())) } ?? 5
 
-    // phaseBeatCounts: opaque keys (non-empty, ≤ 64 chars, ≤ 32 entries); values exactly two
-    // numbers each clamped 1..5; anything else dropped. Never a branch key.
+    // phaseBeatCounts: opaque keys (non-empty, ≤ 64 chars, ≤ 32 entries); values two (legacy) or three
+    // numbers (first, second, prep) each clamped 1..5; anything else dropped. Never a branch key.
     var beatCounts: [String: [Int]] = [:]
     if let raw = values["phaseBeatCounts"] as? [String: Any] {
       for key in raw.keys.sorted() where !key.isEmpty && key.count <= 64 {
         guard beatCounts.count < 32 else { break }
-        guard let pair = raw[key] as? [Any], pair.count == 2 else { continue }
+        guard let pair = raw[key] as? [Any], pair.count == 2 || pair.count == 3 else { continue }
         let beats = pair.compactMap(number).map { Int(min(5.0, max(1.0, $0.rounded()))) }
-        if beats.count == 2 { beatCounts[key] = beats }
+        if beats.count == pair.count { beatCounts[key] = beats }
       }
     }
     return [
