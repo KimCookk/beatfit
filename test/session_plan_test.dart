@@ -200,7 +200,6 @@ void main() {
         'countdownSeconds': 5,
         'transitionIntervalSeconds': 1.0,
         'breathingCueEnabled': true,
-        'guidanceCueEnabled': true,
         'reminderEnabled': true,
         'reminderMessages': [
           '몸통을 세우고 팔꿈치를 몸 옆에 편안하게 고정해주세요.',
@@ -217,7 +216,6 @@ void main() {
             'breathingCue': 'exhale',
             'metronomeTickSource': 'tick_active',
             'completesRep': false,
-            'guidanceText': '팔 접기',
           },
           {
             'id': 'return',
@@ -227,7 +225,6 @@ void main() {
             'breathingCue': 'inhale',
             'metronomeTickSource': 'tick_return',
             'completesRep': true,
-            'guidanceText': '팔 내리기',
           },
         ],
       });
@@ -249,25 +246,6 @@ void main() {
       expect(restoredPhase.toMap(), phase.toMap());
     });
 
-    test(
-      'guidanceText and guidanceCueEnabled round-trip; absent flag is ON',
-      () {
-        final cfg = ExerciseSessionConfiguration(
-          exerciseId: 'squat',
-          guidanceCueEnabled: false,
-        );
-        final plan = buildPlan(ExerciseRepository.byId('squat'), cfg);
-        final restored = SessionPlan.fromMap(plan.toMap());
-        expect(restored.guidanceCueEnabled, isFalse);
-        expect(restored.phases.map((p) => p.guidanceText).toList(), [
-          '준비',
-          '내려가기',
-          '올라오기',
-        ]);
-        final wire = plan.toMap()..remove('guidanceCueEnabled');
-        expect(SessionPlan.fromMap(wire).guidanceCueEnabled, isTrue);
-      },
-    );
     test('chest press plan serializes reminderMessages in order', () {
       final cfg = ExerciseSessionConfiguration(
         exerciseId: 'chestPress',
@@ -280,7 +258,6 @@ void main() {
         'countdownSeconds',
         'transitionIntervalSeconds',
         'breathingCueEnabled',
-        'guidanceCueEnabled',
         'reminderEnabled',
         'reminderMessages',
         'isPreview',

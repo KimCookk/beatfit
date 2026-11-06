@@ -73,12 +73,7 @@ void main() {
           BreathingCue.exhale,
         ]);
         expect(plan.phases.map((p) => p.displayName).toList(), [
-          '숨 들이쉬기 준비',
-          '내려가기',
-          '올라오기',
-        ]);
-        expect(plan.phases.map((p) => p.guidanceText).toList(), [
-          '준비',
+          '숨 참기 준비',
           '내려가기',
           '올라오기',
         ]);
@@ -92,26 +87,6 @@ void main() {
       },
     );
 
-    test('guidance texts follow the template for all exercises', () {
-      for (final e in ExerciseRepository.items) {
-        final plan = buildPlan(
-          e,
-          ExerciseSessionConfiguration(exerciseId: e.id),
-        );
-        expect(plan.phases.map((p) => p.guidanceText).toList(), [
-          for (final p in e.breathingPattern.template) p.guidanceText,
-        ]);
-      }
-    });
-    test('guidanceCueEnabled follows the config, preview included', () {
-      final e = ExerciseRepository.byId('chestPress');
-      final on = ExerciseSessionConfiguration(exerciseId: e.id);
-      final off = on.copyWith(guidanceCueEnabled: false);
-      expect(buildPlan(e, on).guidanceCueEnabled, isTrue);
-      expect(buildPlan(e, off).guidanceCueEnabled, isFalse);
-      expect(buildPlan(e, off, isPreview: true).guidanceCueEnabled, isFalse);
-      expect(buildPlan(e, on, isPreview: true).guidanceCueEnabled, isTrue);
-    });
     test('bracing beats are ceil(2.0 s / interval)', () {
       final expected = {5: 4, 7: 3, 10: 2, 15: 2, 20: 1};
       expected.forEach((tenths, beats) {

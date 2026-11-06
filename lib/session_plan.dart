@@ -51,7 +51,6 @@ class WorkoutPhase {
     required this.breathingCue,
     required this.metronomeTickSource,
     required this.completesRep,
-    this.guidanceText = '',
   });
 
   final String id; // 'active' | 'return' | 'bracing'
@@ -61,7 +60,6 @@ class WorkoutPhase {
   final BreathingCue breathingCue; // inhale | exhale | hold | none
   final String metronomeTickSource; // asset key, e.g. "tick_active"
   final bool completesRep; // true on the phase that increments the rep count
-  final String guidanceText; // spoken at phase start; '' = no cue
 
   Map<String, Object> toMap() => {
     'id': id,
@@ -71,7 +69,6 @@ class WorkoutPhase {
     'breathingCue': breathingCue.name,
     'metronomeTickSource': metronomeTickSource,
     'completesRep': completesRep,
-    'guidanceText': guidanceText,
   };
 
   factory WorkoutPhase.fromMap(Map<Object?, Object?> map) => WorkoutPhase(
@@ -88,7 +85,6 @@ class WorkoutPhase {
     ),
     metronomeTickSource: map['metronomeTickSource'] as String? ?? '',
     completesRep: map['completesRep'] as bool? ?? false,
-    guidanceText: map['guidanceText'] as String? ?? '',
   );
 }
 
@@ -105,7 +101,6 @@ class SessionPlan {
     required this.reminderMessages,
     required this.isPreview,
     required this.transitionIntervalSeconds,
-    this.guidanceCueEnabled = true,
   });
 
   final double beatIntervalSeconds; // 0.5..2.0, one decimal
@@ -116,14 +111,12 @@ class SessionPlan {
   final List<String> reminderMessages; // ordered cue texts; [] when OFF/preview
   final bool isPreview;
   final double transitionIntervalSeconds; // app policy (1.0), never user set
-  final bool guidanceCueEnabled; // 동작 안내: speak each phase's guidanceText
 
   Map<String, Object?> toMap() => {
     'beatIntervalSeconds': beatIntervalSeconds,
     'countdownSeconds': countdownSeconds,
     'transitionIntervalSeconds': transitionIntervalSeconds,
     'breathingCueEnabled': breathingCueEnabled,
-    'guidanceCueEnabled': guidanceCueEnabled,
     'reminderEnabled': reminderEnabled,
     'reminderMessages': List<String>.of(reminderMessages),
     'isPreview': isPreview,
@@ -147,7 +140,6 @@ class SessionPlan {
       map['transitionIntervalSeconds'],
       workoutTransitionInterval.inMilliseconds / 1000,
     ),
-    guidanceCueEnabled: map['guidanceCueEnabled'] as bool? ?? true,
   );
 }
 
@@ -260,7 +252,6 @@ String _tickSourceFor(PhaseType type) =>
 ///   `breathingPreparation` phase (design §1.5). Native owns duration math.
 /// - `completesRep` is set on the `returnMovement` phase.
 /// - `transitionIntervalSeconds` always comes from [workoutTransitionInterval].
-/// - Each phase carries its `guidanceText`; `guidanceCueEnabled` follows `cfg`.
 /// - `reminderMessages` is filled only when `reminderEnabled && !isPreview`.
 SessionPlan buildPlan(
   Exercise exercise,
@@ -283,7 +274,6 @@ SessionPlan buildPlan(
         breathingCue: phase.breathingCue,
         metronomeTickSource: _tickSourceFor(phase.type),
         completesRep: phase.type == PhaseType.returnMovement,
-        guidanceText: phase.guidanceText,
       ),
   ];
 
@@ -298,6 +288,5 @@ SessionPlan buildPlan(
     reminderMessages: resolveReminder ? exercise.reminderMessages : const [],
     isPreview: isPreview,
     transitionIntervalSeconds: workoutTransitionInterval.inMilliseconds / 1000,
-    guidanceCueEnabled: cfg.guidanceCueEnabled,
   );
 }

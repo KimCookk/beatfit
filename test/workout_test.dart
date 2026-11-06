@@ -18,7 +18,6 @@ void main() {
       expect(cfg.countdownSeconds, 5);
       expect(cfg.reminderEnabled, isFalse);
       expect(cfg.breathingCueEnabled, isTrue);
-      expect(cfg.guidanceCueEnabled, isTrue);
       expect(cfg.toMap(), {
         'exerciseId': 'chestPress',
         'beatIntervalSeconds': 1.0,
@@ -26,40 +25,9 @@ void main() {
         'countdownSeconds': 5,
         'reminderEnabled': false,
         'breathingCueEnabled': true,
-        'guidanceCueEnabled': true,
       });
     });
-    test('guidanceCueEnabled: absent or non-bool migrates to ON', () {
-      expect(ExerciseSessionConfiguration.fromMap({}).guidanceCueEnabled, true);
-      for (final bad in <Object?>['x', 0, null]) {
-        final cfg = ExerciseSessionConfiguration.fromMap({
-          'guidanceCueEnabled': bad,
-        });
-        expect(cfg.guidanceCueEnabled, isTrue);
-      }
-    });
-    test(
-      'guidanceCueEnabled false round-trips and copyWith keeps the rest',
-      () {
-        final cfg = ExerciseSessionConfiguration(
-          exerciseId: 'squat',
-          beatIntervalTenths: 7,
-          reminderEnabled: true,
-          breathingCueEnabled: false,
-          guidanceCueEnabled: false,
-        );
-        final restored = ExerciseSessionConfiguration.fromMap(cfg.toMap());
-        expect(restored.guidanceCueEnabled, isFalse);
-        expect(restored.toMap(), cfg.toMap());
-        final flipped = cfg.copyWith(guidanceCueEnabled: true);
-        expect(flipped.guidanceCueEnabled, isTrue);
-        expect(
-          flipped.copyWith(guidanceCueEnabled: false).toMap(),
-          cfg.toMap(),
-        );
-        expect(cfg.withPhaseBeats(first: 2).guidanceCueEnabled, isFalse);
-      },
-    );
+
     test('catalog default beats follow the selected exercise', () {
       final squat = ExerciseSessionConfiguration(exerciseId: 'squat');
       expect(squat.phaseBeats, const PhaseBeats(3, 1));
@@ -305,7 +273,6 @@ void main() {
         'countdownSeconds',
         'transitionIntervalSeconds',
         'breathingCueEnabled',
-        'guidanceCueEnabled',
         'reminderEnabled',
         'reminderMessages',
         'isPreview',
@@ -329,7 +296,6 @@ void main() {
         'breathingCue',
         'metronomeTickSource',
         'completesRep',
-        'guidanceText',
       });
       expect((phases.first as Map)['beatCount'], 1);
       expect((phases.last as Map)['beatCount'], 2);
