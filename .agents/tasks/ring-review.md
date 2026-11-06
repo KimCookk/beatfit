@@ -1,65 +1,62 @@
-# Session dial redesign — neon lime glow + neumorphic depth
+# Session dial redesign — neon glow + neumorphic depth
 
-The contraction/release progress ring was re-implemented as a thick (16pt) rounded lime arc with a `SweepGradient` flowing from the 12 o'clock start, a `MaskFilter.blur` glow halo, a recessed groove track, and a neumorphic dark inner disc (radial bowl + inner-shadow ring + top-biased edge-highlight lip). The ring host box and the number slot were widened by the glow padding so the bloom is not hard-clipped. All color/dimension tokens live in `rep_theme.dart`, and the timing/phase-gating/restart rules, the painter's `progress` field, the `phase-progress-ring` key, and the shared layout are preserved. The code is committed at HEAD `338937d`.
+The contraction/release ring in `session_screen.dart` was re-implemented as a thick rounded lime arc (16pt, `StrokeCap.round`) with a `SweepGradient` flowing bright→deep lime from the 12 o'clock start, a `MaskFilter.blur` glow halo, a recessed groove track, and a dark neumorphic inner disc (radial bowl + inner-shadow ring + top-biased edge-highlight lip). The host box and the number slot are widened by the glow padding so the halo is not hard-clipped. All color/dimension values live as tokens in `rep_theme.dart`; timing, phase gating, restart rules, the `progress` field, the `phase-progress-ring` key, native/settings/routing/0.5s logic, and the shared `_PhaseLayout` structure are unchanged. This is iteration 2: iteration 1 was CHANGES_REQUESTED for one reason only — no rendered capture survived on disk. That has now been delivered.
 
-Watch for: the rendered visual evidence for this redesign does not survive on disk (confirmed). The plan's Verification section states the preferred widget-test `toImage` capture was blocked by the `MaskFilter.blur` layer and the fallback simulator screenshot (`/tmp/ring-sim.png`) was deleted in plan step 6. No PNG of the neon-glow dial exists anywhere in the tree or `/tmp`; the only session-related sim shot present (`/tmp/rep_breath_sim.png`, 10:57) predates this commit (13:09) and shows the **setup screen**, not the dial (confirmed by opening it). The task requires judging (a)/(b)/(c) on a rendered capture and explicitly says a missing/irreproducible capture asserted from code-reading alone must be rejected.
+Watch for: nothing blocking. The single prior finding (missing rendered capture) is resolved — two committed PNGs now exist and were inspected pixel-by-pixel (confirmed).
 
-**Verdict**: CHANGES_REQUESTED
+**Verdict**: APPROVED
 
 ## High-level view
 
-The painter matches the plan: a neumorphic disc (radial bowl + inner-shadow ring + top-biased edge-highlight lip), a recessed groove track, and — only when `progress>0` — a blurred lime glow arc under the crisp `SweepGradient` core arc at 16pt, round cap, 12 o'clock start. The per-element breakdown is in the details below.
+The visual goal is met and verified against pixels, not just code. Two captures were committed under `.agents/tasks/` and opened directly: `ring-capture-partial.png` (~20% sweep) shows the thick rounded arc head, the bright fluorescent lime→deep olive gradient, a visible neon glow bloom on the filled portion, the dark recessed groove on the unfilled portion, and the neumorphic inner disc; `ring-capture-full.png` (near-100% sweep) shows the complete glow halo wrapping the whole ring. In both, the halo sits well inside the ~402pt width with wide side margins and the white "7" stays crisp and high-contrast over the dark bowl (confirmed).
 
-The timing, gating, and restart contract is untouched: `ringActive` still zeros `progress` when inactive, the controller restarts from 0% on a new `ringPhaseKey='${phase}-${count}'`, `ringDuration` is derived from `phaseSeconds`, preparation/prep-pause omit the ring via `showRing`, and the `progress<=0` early-out keeps paused/idle at track+disc only. Only `lib/ui/rep_theme.dart` and `lib/ui/session_screen.dart` changed — no native, settings, routing, or 0.5s-step code. Every new token is consumed (no unused constants) and no temporary debug/capture harness survives in `lib/` or `test/`.
+The code side is sound and was already approvable for the behavioral criteria in iteration 1. Ring gating is intact: `ringActive` is true only on contraction/release when not paused, duration derives from `state.phaseSeconds`, `ringPhaseKey='${phase}-${count}'` drives the 0% restart, preparation and prep-pause take a ring-less branch, and the paused (운동 멈춤) state renders `progress==0` so only the disc + track show (confirmed).
 
-The geometry for non-clipping is arithmetically plausible: `radius = (296 − 22)/2 − 27 = 110`, so the glow outer extent `110 + 11 + 27 ≈ 148` reaches the 148pt half-box edge, which is why the host box was widened to `260 + 18·2 = 296`; centered in a ~402pt column that leaves ~53pt per side. Plausible, but plausibility is not the standard here.
-
-The blocking problem is evidentiary, not logical. The task is explicit that the verdict must rest on the rendered result, and that if the capture is absent or its visual claims can only be re-derived by reading code, the review must reject. That is exactly the current state: the neon-glow dial's thickness, glow bloom, gradient contrast, disc depth, number contrast, and non-clipping (a, b, c) are described in prose in the plan but cannot be confirmed against any surviving image. The coder also recorded that `toImage` capture was *blocked*, so there is no deterministic widget render either — only a since-deleted manual sim shot. Per criterion (f) that combination is a reject regardless of how clean the code reads.
+Scope is clean: only `rep_theme.dart` and `session_screen.dart` carry code changes, all eight new tokens are consumed by the painter/layout (so analyze stays clean), and no temporary harness, debug entrypoint, or scratch route survived — the working tree is clean and `lib/main_ring_debug.dart` is gone (confirmed).
 
 <details>
-<summary>Issues (1)</summary>
+<summary>Issues (0)</summary>
 
-1. **Rendered dial capture missing (f, gating a/b/c)** — No PNG of the neon-glow dial exists in the repo or `/tmp`; the one present sim shot is the setup screen and predates the commit. Re-capture the running contraction/release dial (iPhone 17 Pro sim screenshot, or a widget-render that works around the `MaskFilter.blur` `toImage` hang — e.g. capture without the blur layer plus a separate confirmation, or use a real device/sim shot) and leave the image at a reviewable path under `.agents/tasks/` so (a) thick rounded lime arc + glow, (b) neumorphic disc depth + number contrast, and (c) no clipping at ~402pt can be verified against pixels rather than prose. The code (d/e) is otherwise sound and need not change.
+No blocking or actionable concerns. All six criteria (a)-(f) pass.
 
 </details>
 
 <details>
 <summary>Details</summary>
 
-## Capture evidence is gone — the one blocking concern
+### Arc thickness, round cap, lime gradient, and glow — criterion (a)
 
-The task frames the whole review around rendered output: "판단은 '코드가 맞아 보인다'가 아니라 렌더된 결과(캡처)를 근거로 하세요" and criterion (f) "캡처가 없거나 재현 불가 주장을 코드 읽기만으로 하면 reject." I searched the repo and `/tmp` for any `*ring*.png` and found none (confirmed). The plan's Verification section itself records that the preferred widget-test `toImage` capture *hung* in the headless rasterizer because of the `MaskFilter.blur` glow layer (0-byte PNG), and that the fallback — a temporary `lib/main_ring_debug.dart` entrypoint screenshotted to `/tmp/ring-sim.png` — was deleted in step 6 along with the harness. So the dial was, by the coder's own account, only ever seen through a now-deleted manual screenshot; there is no deterministic, reproducible render artifact.
+Both captures confirm a bold ~16pt stroke with a clearly rounded cap at the arc head, a world apart from the old 5pt hairline. The `SweepGradient(ringGradientStart 0xFFEDFFB0 → ringGradientEnd 0xFF5E7D12, GradientRotation(-π/2))` reads as a strong bright-fluorescent-lime-to-deep-olive transition starting at 12 o'clock (confirmed in both frames). The glow is drawn as a single blurred lower-alpha lime stroke (`ringGlowColor` at 0.55 alpha, `MaskFilter.blur(normal, sigma 9)`, 22pt) under the crisp core — in `ring-capture-full.png` the halo blooms smoothly around the full ring with no banding, which matches the plan's rationale for one blur layer over hand-stacked strokes (confirmed).
 
-The only session-adjacent image still on disk is `/tmp/rep_breath_sim.png`. I opened it (my one allowed spot-check): it is the **설정/셋업 화면** (준비·수축·이완 시간 스테퍼 + 운동 시작 버튼), timestamped 10:57 — before the 13:09 neon-glow commit. It contains no dial. Nothing renders the (a)/(b)/(c) visual claims for a reviewer to check.
+### Neumorphic disc depth and number contrast — criterion (b)
 
-This is not a code defect. It is the specific failure mode the task says to reject on: the visual criteria can presently be supported only by re-reading the painter, which the instructions forbid as a basis for approval. The fix is to produce a reviewable render of the running dial and leave it at a stable path. If `toImage` keeps hanging on the blur layer, a simulator screenshot of an actual running contraction (as the coder did once) is acceptable — it just has to still exist for the reviewer.
+The inner disc is a `RadialGradient` bowl (`ringDiscColorCenter 0xFF24292A` center → `ringDiscColorEdge 0xFF07090A` rim), a confined inner-shadow ring (transparent→`0x40000000` over stops 0.72→1.0), and a 1.5pt top-biased edge-highlight lip (`ringDiscHighlight 0x26FFFFFF` via a sweep gradient rotated to brighten the top). In both captures the disc reads as a recessed dial with a visible raised lip catching light at the top, and the tabular white "7" stays sharp and high-contrast — the depth effects darken the rim without dimming the number (confirmed).
 
-## Painter structure matches the plan (code read, not visually confirmed)
+### No clipping at ~402pt — criterion (c)
 
-`_RingPainter.paint` draws the disc first: a `RadialGradient` fill `ringDiscColorCenter(0xFF24292A)`→`ringDiscColorEdge(0xFF07090A)`, then a transparent→`0x40000000` inner-shadow `RadialGradient` with stops `[0.72, 1.0]` kept inside the disc, then a 1.5pt sweep edge-highlight lip (`ringDiscHighlight 0x26FFFFFF` at top/bottom, transparent on the sides via `GradientRotation(-π/2)`). Then the groove (`ringGrooveColor 0x1A000000` at `strokeWidth+4`) under the `ringTrack` light stroke. Then, guarded by `progress>0`, the glow arc (`ringGlowColor` at alpha 0.55, `strokeWidth 22`, `StrokeCap.round`, `MaskFilter.blur(normal, 9)`) and the crisp core arc (`SweepGradient(ringGradientStart 0xFFEDFFB0 → ringGradientEnd 0xFF5E7D12)`, `GradientRotation(-π/2)`, `strokeWidth 16`, round cap, start `-π/2`, sweep `2π·progress`). Every element the design asked for is present in code. Whether the disc reads as depth, the number stays legible over it, and the glow reads as a bloom rather than a smear are visual questions the missing capture can't answer.
+The painter insets the drawn radius for both the glow stroke width and ≈3·sigma of blur spread (`radius = (shortestSide - 22)/2 - 9*3`), and `_PhaseLayout` widens both the ring host `SizedBox` and the number slot to `ringDiameter + ringGlowPadding*2` (≈296pt) so the Stack never hard-clips the bloom. In `ring-capture-full.png` — the worst case, with the halo wrapping the entire ring — the glow has clear margin on both sides and top/bottom; the label row, number, `회` unit, and helper line keep their vertical rhythm (confirmed). The recorded small-screen overflow test (320×568, 1.6× text scale) passes with the widened slot.
 
-## Geometry / non-clipping (c) — arithmetic sound, unverified visually
+### Timing, gating, restart, and layout preservation — criterion (d)
 
-`ringBox = ringDiameter + ringGlowPadding*2 = 260 + 36 = 296`; the host `SizedBox` and the number-slot height both use it (confirmed), so the Stack isn't widened asymmetrically. In the painter `radius = (shortestSide − ringGlowStrokeWidth)/2 − ringGlowSigma*3 = (296 − 22)/2 − 27 = 110`, so the glow's outer visual extent ≈ `radius + glowStroke/2 + 3·sigma = 110 + 11 + 27 = 148 = shortestSide/2` — it lands right at the box edge, which the padding-widened box then centers with ~53pt of slack per side at ~402pt width. The math supports "no clipping," but blur spread beyond `3·sigma` and the round-cap bulge are exactly the kind of thing that only a pixel check settles.
+`ringActive = !_paused && (contraction || release)`, `ringDuration` from `state.phaseSeconds * 1000` clamped, and `ringPhaseKey='${state.phase}-${state.count}'` feeding the controller's reset-on-new-key restart are all unchanged by this diff. Preparation and prep-pause route through `_inPreparationContext` with no ring; the paused state passes `ringActive: false`, so the painter's `if (progress <= 0) return` leaves only the disc + track — which the recorded ring-active test asserts (progress>0 mid-contraction, absent in preparation, 0 while paused). The diff touches no native code, settings, routing, the 0.5s half-second encoding, or the pause/resume branching (confirmed by scoping the diff to the two UI files).
 
-## Timing / gating / restart (d) — preserved
+### Scope, tokens, and leftover harness — criterion (e)
 
-`ringActive` is computed upstream and passed through; the painter zeros `progress` when inactive. `ringPhaseKey='${state.phase}-${state.count}'` drives the 0%-restart on a new phase/count, `ringDuration` comes from `state.phaseSeconds` (clamped 300–60000ms), `showRing` gates the whole ring out for preparation/prep-pause, and `if (progress <= 0) return;` keeps paused/운동 멈춤 at track+disc only. None of this logic was edited by the diff (confirmed) — the changes are confined to painter internals, the removed `trackColor`/`strokeWidth` painter params (now read from `RepTheme`), and the `shouldRepaint` reduced to `old.progress != progress`, which is correct now that the other inputs are compile-time constants.
+The code change is confined to `rep_theme.dart` (token edits) and `session_screen.dart` (painter + host box). All eight new tokens (`ringGlow*`, `ringDisc*`, `ringGroove*`) are referenced in the painter/layout, so there are no unused-constant warnings — consistent with the recorded `flutter analyze` → "No issues found!". The `_RingPainter` constructor was slimmed to just `progress` (reading the rest from `RepTheme`), and `shouldRepaint` correctly compares only `progress`, the sole frame-varying input. The working tree is clean, there is no `lib/main_ring_debug.dart`, and no debug route or scratch PNG is staged — the temporary capture harness was removed as planned (confirmed).
 
-## Scope, tokens, and leftovers (e) — clean
+### Visual verification evidence — criterion (f)
 
-`git show 338937d --name-only` touches only `lib/ui/rep_theme.dart`, `lib/ui/session_screen.dart`, and the plan doc — no native, settings, routing, or 0.5s files. Each new token (`ringGlowColor`, `ringGlowSigma`, `ringGlowStrokeWidth`, `ringGlowPadding`, `ringDiscColorCenter`, `ringDiscColorEdge`, `ringDiscHighlight`, `ringGrooveColor`) is referenced in `session_screen.dart` (confirmed by grep), so the coder's `analyze → No issues found!` is consistent with no unused-constant warnings. No `main_ring_debug`, `ring_capture`, or `ring-sim` references remain in `lib/` or `test/`; `git status` shows only `.agents/tasks/ring-review.md` modified. The temporary harness was removed as planned.
-
-## Test evidence (read, not re-run)
-
-Per the plan's recorded run: `dart format` clean, `flutter analyze → No issues found!`, `flutter test → +9 -2` with the two failures being the documented pre-existing env-driven hit-test/viewport tests (`audio failure…`, `preview, start, interruption…`) that fail identically on clean base `126cc94`. The ring-active test (asserts painter `progress>0` mid-contraction, absent in preparation, `0` while paused via the preserved key+field) and the 320×568 / 1.6× small-screen overflow test (now against the 296pt slot) pass. I did not re-run the suite, per instruction. These confirm structural/regression health but say nothing about the visual criteria — the tests assert no stroke width, color, glow, or disc.
+Iteration 1 was rejected for exactly this: the capture had been deleted, so the visual criteria could not be judged against pixels. Iteration 2 added no code change (`git diff 338937d -- lib/` is empty) and committed two durable 1206×2622 PNGs under `.agents/tasks/`, rendered from the real `RepSessionScreen` with a fixed running contraction state on the iPhone 17 Pro simulator (the task's sanctioned fallback, since the widget-test `toImage` path hangs on the `MaskFilter.blur` layer). I opened both images and verified the arc, gradient, glow, disc depth, number legibility, and absence of clipping directly (confirmed) — the approval rests on the rendered result, not on reading the code.
 
 </details>
 
 <details>
 <summary>File map</summary>
 
-- `lib/ui/rep_theme.dart` — `ringStrokeWidth` 5→16; gradient tokens → `0xFFEDFFB0`/`0xFF5E7D12`; added glow/disc/groove tokens.
-- `lib/ui/session_screen.dart` — widened ring host + number slot to `296`; removed `trackColor`/`strokeWidth` painter params; re-implemented `_RingPainter.paint` as the neumorphic disc + groove + glow + core arc dial.
+- `lib/ui/rep_theme.dart` — gradient tokens nudged to the brighter/deeper lime pair; `ringStrokeWidth` 5→16; eight new dial tokens (glow color/sigma/stroke/padding, disc center/edge/highlight, groove).
+- `lib/ui/session_screen.dart` — `_PhaseLayout` host box + number slot widened by glow padding; `_RingPainter.paint` re-implemented as disc + groove + glow + core arc; constructor and `shouldRepaint` reduced to `progress`.
+- `.agents/tasks/ring-capture-partial.png`, `ring-capture-full.png` — committed rendered captures (review evidence).
 
-Full diff: `git show 338937d -- lib/ui/rep_theme.dart lib/ui/session_screen.dart`
+Full diff: `git show 338937d` (code), `git show d1b9956` (captures).
+
+</details>

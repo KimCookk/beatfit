@@ -73,7 +73,7 @@ void main() {
           BreathingCue.exhale,
         ]);
         expect(plan.phases.map((p) => p.displayName).toList(), [
-          '숨 참기 준비',
+          '숨 들이쉬기 준비',
           '내려가기',
           '올라오기',
         ]);

@@ -340,7 +340,7 @@ abstract final class ExerciseRepository {
       id: 'squat',
       name: '스쿼트',
       breathingPattern: BreathingPattern.bracing(
-        preparationLabel: '숨 참기 준비',
+        preparationLabel: '숨 들이쉬기 준비',
         descendLabel: '내려가기',
         ascendLabel: '올라오기',
         descendBeats: 3,
