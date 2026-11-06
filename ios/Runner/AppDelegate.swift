@@ -532,6 +532,112 @@ final class ReminderSpeaker {
   }
 }
 
+// MARK: - GuidanceSpeaker (phase-voice-cue design §3)
+
+/// Speech sink for guidance and rep-count utterances. VoiceGuide implements it; RunnerTests use
+/// a fake. `speakTracked` flushes anything speaking, speaks `text`, and returns its handle
+/// (nil = nothing was spoken, e.g. no ko-KR voice).
+protocol SpeechOutput: ReminderSpeechOutput {
+  func speakTracked(_ text: String, rate: Float) -> AnyObject?
+}
+
+/// Fire-and-forget spoken phase cue (동작 안내). Main-confined. It owns no state the engine reads,
+/// has no completion callback into the engine and never touches the clock: a cue is spoken now,
+/// queued behind a rep-count utterance (and then started only if still valid), or dropped.
+/// Priority: rep count > newest cue > older cue.
+final class GuidanceSpeaker {
+  enum Kind { case rep, guidance }
+
+  private struct Current { let handle: AnyObject; let kind: Kind; let startedNs: UInt64 }
+  private struct Pending {
+    let text: String
+    let ticket: StageTicket
+    let isStillValid: (StageTicket) -> Bool
+  }
+
+  /// A rep utterance older than this is assumed to have lost its didFinish.
+  static let repStaleNs: UInt64 = 3_000_000_000
+  static let rate: Float = 0.5
+
+  private weak var output: SpeechOutput?   // VoiceGuide owns self
+  private let now: () -> UInt64
+  private var current: Current?
+  private var pending: Pending?
+
+  init(output: SpeechOutput, now: @escaping () -> UInt64) {
+    self.output = output
+    self.now = now
+  }
+
+  /// Request a cue for a phase that just began.
+  func cue(_ text: String, ticket: StageTicket, isStillValid: @escaping (StageTicket) -> Bool) {
+    guard let output else { return }
+    if let c = current, c.kind == .rep,
+       SessionTimeline.deltaNs(now(), c.startedNs) > Int64(GuidanceSpeaker.repStaleNs) {
+      // The rep utterance's didFinish was lost: re-baseline, flush, and re-validate.
+      current = nil
+      pending = nil
+      output.stopImmediately()
+      guard isStillValid(ticket) else { return }
+      speakNow(text)
+      return
+    }
+    guard let c = current else {
+      speakNow(text)
+      return
+    }
+    switch c.kind {
+    case .guidance:
+      // A new phase began, so the previous cue is stale: interrupt it (guidance only).
+      current = nil
+      output.stopImmediately()
+      speakNow(text)
+    case .rep:
+      pending = Pending(text: text, ticket: ticket, isStillValid: isStillValid)
+    }
+  }
+
+  /// A phase began with no cue to speak (toggle OFF or blank text): drop any pending cue and
+  /// silence a stale guidance utterance. A rep utterance is never touched.
+  func phaseBegan() {
+    pending = nil
+    if current?.kind == .guidance {
+      current = nil
+      output?.stopImmediately()
+    }
+  }
+
+  /// A rep count utterance started (it already flushed the synthesizer): it owns the output.
+  func repStarted(_ handle: AnyObject) {
+    pending = nil
+    current = Current(handle: handle, kind: .rep, startedNs: now())
+  }
+
+  func didFinish(_ handle: AnyObject) {
+    guard let c = current, c.handle === handle else { return }
+    current = nil
+    guard let p = pending else { return }
+    pending = nil
+    if p.isStillValid(p.ticket) { speakNow(p.text) }
+  }
+
+  /// Same handling as didFinish: a cancelled rep must not strand a pending cue.
+  func didCancel(_ handle: AnyObject) { didFinish(handle) }
+
+  /// Stop / pause / fail: forget everything FIRST so late callbacks match nothing.
+  func reset() {
+    current = nil
+    pending = nil
+  }
+
+  private func speakNow(_ text: String) {
+    guard let output else { return }
+    if let handle = output.speakTracked(text, rate: GuidanceSpeaker.rate) {
+      current = Current(handle: handle, kind: .guidance, startedNs: now())
+    }
+  }
+}
+
 // MARK: - WorkoutEngine (generic executor + single source of truth)
 
 private let engineLog = OSLog(subsystem: "rep_breath", category: "engine")
@@ -929,7 +1035,25 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     if plan.breathingCueEnabled, phase.breathingCue != .hold, phase.breathingCue != .none {
       cuePlayer.fire(phase.breathingCue)
     }
+    // Guidance cue (동작 안내): fire-and-forget beside the breathing cue; never part of time math.
+    if plan.guidanceCueEnabled, !phase.guidanceText.isEmpty {
+      voice.guidance.cue(phase.guidanceText, ticket: currentTicket,
+                         isStillValid: { [weak self] t in self?.guidanceStillValid(t) ?? false })
+    } else {
+      voice.guidance.phaseBegan()
+    }
     metronome.tick(phase.metronomeTickSource)       // beat 1 at t = 0
+  }
+
+  /// Gathers the inputs of the pure `SessionTimeline.guidanceStillValid` rule.
+  private func guidanceStillValid(_ t: StageTicket) -> Bool {
+    let nowNs = DispatchTime.now().uptimeNanoseconds
+    guard let pos = clock.position(nowNs: nowNs) else { return false }
+    let remaining = pos.segment.endNs >= nowNs
+      ? Int64(clamping: pos.segment.endNs - nowNs) : 0
+    let inPhase = state == .breathingPreparation || state == .firstPhase || state == .secondPhase
+    return SessionTimeline.guidanceStillValid(ticket: t, current: currentTicket,
+                                              isPhaseState: inPhase, remainingNs: remaining)
   }
 
   /// In-phase running state derived from the phase's POSITION only. No exercise knowledge: a
@@ -1463,10 +1587,13 @@ private final class BreathingCuePlayer {
 /// Korean-only AVSpeechSynthesizer. Three roles: Reminder, Countdown, Rep Count. Its delegate's
 /// only stage-ending use is the last reminder utterance's didFinish (via ReminderSpeaker; the
 /// engine's watchdog covers a lost callback). Countdown/rep utterances never drive state.
-private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, ReminderSpeechOutput {
+private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, SpeechOutput {
   private let speech = AVSpeechSynthesizer()
   /// Reminder playback; main-confined (delegate events are hopped to main before reaching it).
   lazy var reminder = ReminderSpeaker(output: self)
+  /// Phase guidance cue (동작 안내); main-confined, arbitrates against the rep count.
+  lazy var guidance = GuidanceSpeaker(output: self,
+                                      now: { DispatchTime.now().uptimeNanoseconds })
 
   override init() {
     super.init()
@@ -1494,6 +1621,13 @@ private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, ReminderS
     return utterance
   }
 
+  // MARK: SpeechOutput
+
+  func speakTracked(_ text: String, rate: Float) -> AnyObject? {
+    guard hasKoreanVoice else { return nil }
+    return speak(text, rate: rate)
+  }
+
   /// Countdown Voice — Sino-Korean number per second ("오", "사", "삼", "이", "일").
   func speakCountdownNumber(_ n: Int) {
     speak(VoiceGuide.sinoKorean(n), rate: 0.5)
@@ -1501,11 +1635,14 @@ private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, ReminderS
 
   /// Rep Count Voice — spoken at REP COMPLETION using 순우리말 ordinals 1..20, then Sino fallback.
   func speakRepCount(_ count: Int) {
-    speak(VoiceGuide.ordinal(count), rate: 0.5)
+    if let utterance = speak(VoiceGuide.ordinal(count), rate: 0.5) {
+      guidance.repStarted(utterance)
+    }
   }
 
   /// Clears reminder tracking, then flushes the synthesizer (also silences countdown/rep).
   func stopSpeaking() {
+    guidance.reset()
     reminder.stop()
   }
 
@@ -1534,11 +1671,17 @@ private final class VoiceGuide: NSObject, AVSpeechSynthesizerDelegate, ReminderS
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    DispatchQueue.main.async { [weak self] in self?.reminder.didFinish(utterance) }
+    DispatchQueue.main.async { [weak self] in
+      self?.reminder.didFinish(utterance)
+      self?.guidance.didFinish(utterance)
+    }
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    DispatchQueue.main.async { [weak self] in self?.reminder.didCancel(utterance) }
+    DispatchQueue.main.async { [weak self] in
+      self?.reminder.didCancel(utterance)
+      self?.guidance.didCancel(utterance)
+    }
   }
 
   // 순우리말 ordinals 1..20 (§2.5 table).
