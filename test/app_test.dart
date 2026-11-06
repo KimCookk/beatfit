@@ -294,6 +294,7 @@ void main() {
       '시작 카운트다운',
       '리마인더',
       '호흡 안내',
+      '동작 안내',
     ];
     final ys = [for (final t in order) tester.getTopLeft(find.text(t)).dy];
     for (var i = 1; i < ys.length; i++) {

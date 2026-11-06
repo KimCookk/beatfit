@@ -17,6 +17,7 @@ class ExercisePhase {
     required this.type,
     required this.displayName,
     required this.breathingCue,
+    required this.guidanceText,
     this.defaultBeatCount,
   });
 
@@ -24,6 +25,9 @@ class ExercisePhase {
   final PhaseType type;
   final String displayName; // action language, e.g. "밀기"
   final BreathingCue breathingCue;
+
+  /// Short text spoken at the start of the phase (동작 안내). Wording is data.
+  final String guidanceText;
 
   /// Catalog default beat count; null for the non-adjustable bracing phase.
   final int? defaultBeatCount;
@@ -90,6 +94,7 @@ class BreathingPattern {
            type: PhaseType.active,
            displayName: firstPhaseLabel,
            breathingCue: BreathingCue.exhale,
+           guidanceText: firstPhaseLabel,
            defaultBeatCount: firstPhaseBeats,
          ),
          ExercisePhase(
@@ -97,6 +102,7 @@ class BreathingPattern {
            type: PhaseType.returnMovement,
            displayName: secondPhaseLabel,
            breathingCue: BreathingCue.inhale,
+           guidanceText: secondPhaseLabel,
            defaultBeatCount: secondPhaseBeats,
          ),
        ]);
@@ -105,6 +111,7 @@ class BreathingPattern {
   /// active/descend (none) → returnMovement/ascend (exhale).
   BreathingPattern.bracing({
     required String preparationLabel,
+    required String preparationGuidance,
     required String descendLabel,
     required String ascendLabel,
     required int descendBeats,
@@ -115,12 +122,14 @@ class BreathingPattern {
            type: PhaseType.breathingPreparation,
            displayName: preparationLabel,
            breathingCue: BreathingCue.inhale,
+           guidanceText: preparationGuidance,
          ),
          ExercisePhase(
            id: 'active',
            type: PhaseType.active,
            displayName: descendLabel,
            breathingCue: BreathingCue.none,
+           guidanceText: descendLabel,
            defaultBeatCount: descendBeats,
          ),
          ExercisePhase(
@@ -128,6 +137,7 @@ class BreathingPattern {
            type: PhaseType.returnMovement,
            displayName: ascendLabel,
            breathingCue: BreathingCue.exhale,
+           guidanceText: ascendLabel,
            defaultBeatCount: ascendBeats,
          ),
        ]);
@@ -340,7 +350,8 @@ abstract final class ExerciseRepository {
       id: 'squat',
       name: '스쿼트',
       breathingPattern: BreathingPattern.bracing(
-        preparationLabel: '숨 참기 준비',
+        preparationLabel: '숨 들이쉬기 준비',
+        preparationGuidance: '준비',
         descendLabel: '내려가기',
         ascendLabel: '올라오기',
         descendBeats: 3,
@@ -392,6 +403,7 @@ class ExerciseSessionConfiguration {
     int countdownSeconds = defaultCountdownSeconds,
     this.reminderEnabled = false,
     this.breathingCueEnabled = true,
+    this.guidanceCueEnabled = true,
   }) : exerciseId = ExerciseRepository.resolveId(exerciseId),
        beatIntervalTenths =
            (beatIntervalTenths ??
@@ -414,6 +426,10 @@ class ExerciseSessionConfiguration {
   final int countdownSeconds;
   final bool reminderEnabled;
   final bool breathingCueEnabled;
+
+  /// 동작 안내: speak a short cue at each phase start. Independent of
+  /// [breathingCueEnabled] and [reminderEnabled]; ON for existing installs.
+  final bool guidanceCueEnabled;
 
   static const beatIntervalMinTenths = 5;
   static const beatIntervalMaxTenths = 20;
@@ -470,6 +486,7 @@ class ExerciseSessionConfiguration {
     final exerciseId = values['exerciseId'];
     final reminder = values['reminderEnabled'];
     final cue = values['breathingCueEnabled'];
+    final guidance = values['guidanceCueEnabled'];
     return ExerciseSessionConfiguration(
       exerciseId: exerciseId is String ? exerciseId : null,
       beatIntervalSeconds: interval is num
@@ -480,6 +497,7 @@ class ExerciseSessionConfiguration {
           _intOrNull(values['countdownSeconds']) ?? defaultCountdownSeconds,
       reminderEnabled: reminder is bool ? reminder : false,
       breathingCueEnabled: cue is bool ? cue : true,
+      guidanceCueEnabled: guidance is bool ? guidance : true,
     );
   }
 
@@ -493,6 +511,7 @@ class ExerciseSessionConfiguration {
     'countdownSeconds': countdownSeconds,
     'reminderEnabled': reminderEnabled,
     'breathingCueEnabled': breathingCueEnabled,
+    'guidanceCueEnabled': guidanceCueEnabled,
   };
 
   ExerciseSessionConfiguration copyWith({
@@ -501,6 +520,7 @@ class ExerciseSessionConfiguration {
     int? countdownSeconds,
     bool? reminderEnabled,
     bool? breathingCueEnabled,
+    bool? guidanceCueEnabled,
   }) => ExerciseSessionConfiguration(
     exerciseId: exerciseId ?? this.exerciseId,
     beatIntervalTenths: beatIntervalTenths ?? this.beatIntervalTenths,
@@ -508,6 +528,7 @@ class ExerciseSessionConfiguration {
     countdownSeconds: countdownSeconds ?? this.countdownSeconds,
     reminderEnabled: reminderEnabled ?? this.reminderEnabled,
     breathingCueEnabled: breathingCueEnabled ?? this.breathingCueEnabled,
+    guidanceCueEnabled: guidanceCueEnabled ?? this.guidanceCueEnabled,
   );
 
   /// Sets the beat counts of the CURRENTLY SELECTED exercise only.
@@ -526,6 +547,7 @@ class ExerciseSessionConfiguration {
       countdownSeconds: countdownSeconds,
       reminderEnabled: reminderEnabled,
       breathingCueEnabled: breathingCueEnabled,
+      guidanceCueEnabled: guidanceCueEnabled,
     );
   }
 }

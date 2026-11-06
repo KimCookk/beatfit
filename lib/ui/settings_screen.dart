@@ -244,6 +244,16 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
+                      _ToggleSetting(
+                        label: '동작 안내',
+                        helper: '동작이 바뀔 때 "내려가기"처럼 짧게 말로 알려드려요.',
+                        value: widget.config.guidanceCueEnabled,
+                        enabled: !widget.busy,
+                        onChanged: (v) => widget.onChange(
+                          widget.config.copyWith(guidanceCueEnabled: v),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       Align(
                         alignment: Alignment.center,
                         child: TextButton.icon(

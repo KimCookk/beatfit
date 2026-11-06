@@ -95,7 +95,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(platform.saved.breathingCueEnabled, isFalse);
   });
-
+  testWidgets(
+    'guidance toggle is on by default, after 호흡 안내, changes only itself',
+    (tester) async {
+      useTallViewport(tester);
+      final platform = FakeWorkout();
+      await tester.pumpWidget(RepBreathApp(platform: platform));
+      await tester.pumpAndSettle();
+      expect(platform.saved.guidanceCueEnabled, isTrue);
+      expect(find.text('동작이 바뀔 때 "내려가기"처럼 짧게 말로 알려드려요.'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('동작 안내')).dy,
+        greaterThan(tester.getTopLeft(find.text('호흡 안내')).dy),
+      );
+      final before = platform.saved;
+      final toggle = find.descendant(
+        of: find.ancestor(of: find.text('동작 안내'), matching: find.byType(Row)),
+        matching: find.byType(Switch),
+      );
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      final saved = platform.saved;
+      expect(saved.guidanceCueEnabled, isFalse);
+      expect(saved.breathingCueEnabled, before.breathingCueEnabled);
+      expect(saved.reminderEnabled, before.reminderEnabled);
+      expect(saved.beatIntervalTenths, before.beatIntervalTenths);
+      expect(saved.countdownSeconds, before.countdownSeconds);
+      expect(saved.exerciseId, before.exerciseId);
+    },
+  );
   testWidgets('exercise dropdown is always active with the seven items', (
     tester,
   ) async {

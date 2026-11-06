@@ -35,7 +35,8 @@ object RepAudio {
             "phaseBeatCounts" to decodeBeatCounts(prefs.getString("phaseBeatCounts", null)),
             "countdownSeconds" to prefs.getInt("countdownSeconds", 5),
             "reminderEnabled" to prefs.getBoolean("reminderEnabled", false),
-            "breathingCueEnabled" to prefs.getBoolean("breathingCueEnabled", true))
+            "breathingCueEnabled" to prefs.getBoolean("breathingCueEnabled", true),
+            "guidanceCueEnabled" to prefs.getBoolean("guidanceCueEnabled", true))
     }
 
     /** Persists the beat-rhythm settings with the iOS clamps; the old duration keys are removed (§7). */
@@ -52,6 +53,7 @@ object RepAudio {
         edit.putInt("countdownSeconds", countdown)
         edit.putBoolean("reminderEnabled", values["reminderEnabled"] as? Boolean ?: false)
         edit.putBoolean("breathingCueEnabled", values["breathingCueEnabled"] as? Boolean ?: true)
+        edit.putBoolean("guidanceCueEnabled", values["guidanceCueEnabled"] as? Boolean ?: true)
         edit.remove("firstPhaseDuration")
         edit.remove("secondPhaseDuration")
         check(edit.commit()) { "Could not save settings" }

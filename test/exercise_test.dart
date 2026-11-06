@@ -80,10 +80,34 @@ void main() {
       ]);
       final prep = squat.breathingPattern.template.first;
       expect(prep.id, 'bracing');
-      expect(prep.displayName, '숨 참기 준비');
+      expect(prep.displayName, '숨 들이쉬기 준비');
+      expect(prep.guidanceText, '준비');
       expect(prep.defaultBeatCount, isNull);
     });
 
+    test('every phase has bounded NFC Hangul guidance text; final strings', () {
+      final spoken = {
+        for (final e in ExerciseRepository.items)
+          e.id: [for (final p in e.breathingPattern.template) p.guidanceText],
+      };
+      expect(spoken, {
+        'chestPress': ['밀기', '돌아오기'],
+        'latPulldown': ['당기기', '돌아오기'],
+        'shoulderPress': ['밀어올리기', '내려오기'],
+        'legPress': ['밀기', '돌아오기'],
+        'legCurl': ['다리 접기', '다리 펴기'],
+        'bicepCurl': ['팔 접기', '팔 내리기'],
+        'squat': ['준비', '내려가기', '올라오기'],
+      });
+      for (final e in ExerciseRepository.items) {
+        for (final p in e.breathingPattern.template) {
+          expect(p.guidanceText.trim(), p.guidanceText);
+          expect(p.guidanceText.isNotEmpty, isTrue);
+          expect(p.guidanceText.runes.length, lessThanOrEqualTo(20));
+          expect(RegExp(r'^[가-힣 ]+$').hasMatch(p.guidanceText), isTrue);
+        }
+      }
+    });
     test(
       'firstPhaseLabel/secondPhaseLabel equal the template displayNames',
       () {
