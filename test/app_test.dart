@@ -15,13 +15,16 @@ class FakeWorkout implements WorkoutPlatform {
   final calls = <String>[];
   SessionPlan? lastPlan;
   bool failStart = false;
+  bool failSave = false;
 
   @override
   Future<ExerciseSessionConfiguration> loadSettings() async => saved;
 
   @override
-  Future<void> saveSettings(ExerciseSessionConfiguration cfg) async =>
-      saved = cfg;
+  Future<void> saveSettings(ExerciseSessionConfiguration cfg) async {
+    if (failSave) throw Exception('disk full');
+    saved = cfg;
+  }
 
   @override
   Future<void> start(SessionPlan plan) async {
@@ -547,7 +550,73 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('native error banner is raised only on entering the error', (
+    tester,
+  ) async {
+    final platform = await pumpSettings(tester, ExerciseSessionConfiguration());
+    platform.snapshot.value = const SessionSnapshot(
+      state: SessionState.error,
+      message: '첫 오류',
+    );
+    await tester.pump();
+    expect(find.textContaining('첫 오류'), findsOneWidget);
+    // Foreground resume re-emits the same stale error: no new message.
+    platform.snapshot.value = const SessionSnapshot(
+      state: SessionState.error,
+      message: '다시 온 오류',
+    );
+    await tester.pump();
+    expect(find.textContaining('첫 오류'), findsOneWidget);
+    expect(find.textContaining('다시 온 오류'), findsNothing);
+    // Leaving the error state clears it; a later error is a new entry.
+    platform.snapshot.value = const SessionSnapshot(
+      state: SessionState.stopped,
+    );
+    await tester.pump();
+    expect(find.textContaining('첫 오류'), findsNothing);
+    platform.snapshot.value = const SessionSnapshot(
+      state: SessionState.error,
+      message: '새 오류',
+    );
+    await tester.pump();
+    expect(find.textContaining('새 오류'), findsOneWidget);
+  });
+  testWidgets('failed settings save shows a settings error, not audio', (
+    tester,
+  ) async {
+    final platform = await pumpSettings(
+      tester,
+      ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+    );
+    platform.failSave = true;
+    final plus = find.byTooltip('리듬 간격 늘리기');
+    await tester.ensureVisible(plus);
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('설정을 저장하지 못했어요'), findsOneWidget);
+    expect(find.textContaining('오디오'), findsNothing);
+    expect(find.text('운동 시작'), findsOneWidget);
+  });
   group('wheel picker', () {
+    testWidgets('landscape: 완료 stays reachable without overflow', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        ExerciseSessionConfiguration(exerciseId: 'bicepCurl'),
+      );
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('1.0초'), 100);
+      await tester.tap(find.text('1.0초'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('완료'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('완료'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(CupertinoPicker), findsNothing);
+    });
     Future<void> openInterval(WidgetTester tester) async {
       await pumpSettings(
         tester,

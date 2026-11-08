@@ -56,6 +56,7 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
   bool _busy = false;
   bool _workout = false;
   String? _error;
+  SessionState _lastState = SessionState.idle;
 
   @override
   void initState() {
@@ -86,6 +87,16 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
   void _onSnapshot() {
     final snapshot = _snapshot;
     if (!mounted) return;
+    // Native re-emits its current snapshot on every foreground resume, so the
+    // error banner is raised only when the error state is newly entered.
+    final enteredError =
+        snapshot.state == SessionState.error &&
+        _lastState != SessionState.error;
+    if (snapshot.state != SessionState.error &&
+        _lastState == SessionState.error) {
+      _error = null;
+    }
+    _lastState = snapshot.state;
     setState(() {
       switch (snapshot.state) {
         case SessionState.idle:
@@ -93,7 +104,9 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
         case SessionState.completed:
           _workout = false;
         case SessionState.error:
-          _error = snapshot.message ?? '소리를 재생하지 못했어요. 다시 시작해주세요.';
+          if (enteredError) {
+            _error = snapshot.message ?? '소리를 재생하지 못했어요. 다시 시작해주세요.';
+          }
           _workout = false;
         case SessionState.unsupported:
           // Terminal: keep the session view so its no-retry card is shown.
@@ -164,8 +177,18 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
     if (_busy) return;
     if (_snapshot.isPreview) await _stop();
     if (!mounted) return;
-    setState(() => _config = config);
-    await _perform(() => widget.platform.saveSettings(config));
+    setState(() {
+      _config = config;
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.platform.saveSettings(config);
+    } catch (_) {
+      if (mounted) setState(() => _error = '설정을 저장하지 못했어요. 다시 시도해주세요.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
