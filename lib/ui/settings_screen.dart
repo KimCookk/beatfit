@@ -442,18 +442,23 @@ class _RatioSummary extends StatelessWidget {
     final beats = ratios.fold<int>(0, (sum, n) => sum + n);
     final tenths = config.beatIntervalTenths * beats;
     final seconds = '${tenths ~/ 10}.${tenths % 10}';
-    return Semantics(
-      container: true,
-      label: '비율 ${ratios.join(' 대 ')}, 1회 $seconds초',
-      excludeSemantics: true,
-      child: Text(
-        '${ratios.join(' : ')} · 1회 $seconds초',
-        key: const ValueKey('ratio-summary'),
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: RepTheme.muted,
-          fontFeatures: [FontFeature.tabularFigures()],
+    return Flexible(
+      child: Semantics(
+        container: true,
+        label: '비율 ${ratios.join(' 대 ')}, 1회 $seconds초',
+        excludeSemantics: true,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '${ratios.join(' : ')} · 1회 $seconds초',
+            key: const ValueKey('ratio-summary'),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: RepTheme.muted,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
       ),
     );
@@ -617,6 +622,7 @@ class _StepperSetting extends StatelessWidget {
   Future<void> _pick(BuildContext context) async {
     final picked = await showModalBottomSheet<int>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: RepTheme.panel,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(
@@ -687,55 +693,60 @@ class _WheelSheetState extends State<_WheelSheet> {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            widget.title,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-          SizedBox(
-            height: 200,
-            child: CupertinoPicker(
-              scrollController: _controller,
-              itemExtent: 44,
-              looping: false,
-              backgroundColor: RepTheme.panel,
-              selectionOverlay: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: RepTheme.selected.withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(10),
+    child: SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            SizedBox(
+              height: 200,
+              child: CupertinoPicker(
+                scrollController: _controller,
+                itemExtent: 44,
+                looping: false,
+                backgroundColor: RepTheme.panel,
+                selectionOverlay: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: RepTheme.selected.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
-              ),
-              onSelectedItemChanged: (i) {
-                HapticFeedback.selectionClick();
-                _selected = widget.min + i;
-              },
-              children: [
-                for (var v = widget.min; v <= widget.max; v++)
-                  Center(
-                    child: Text(
-                      widget.format(v),
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
-                        color: RepTheme.foreground,
+                onSelectedItemChanged: (i) {
+                  HapticFeedback.selectionClick();
+                  _selected = widget.min + i;
+                },
+                children: [
+                  for (var v = widget.min; v <= widget.max; v++)
+                    Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          widget.format(v),
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            color: RepTheme.foreground,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          RepActionButton(
-            label: '완료',
-            primary: true,
-            height: 56,
-            onPressed: () => Navigator.of(context).pop(_selected),
-          ),
-        ],
+            const SizedBox(height: 8),
+            RepActionButton(
+              label: '완료',
+              primary: true,
+              height: 56,
+              onPressed: () => Navigator.of(context).pop(_selected),
+            ),
+          ],
+        ),
       ),
     ),
   );
