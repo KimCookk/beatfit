@@ -22,22 +22,17 @@ import os.log
     let channel = FlutterMethodChannel(name: "rep_breath/control", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(FlutterError(code: "engine", message: "Engine unavailable", details: nil)); return }
-      do {
-        switch call.method {
-        case "loadSettings": result(self.engine.loadSettings())
-        case "saveSettings":
-          self.engine.saveSettings(call.arguments as? [String: Any] ?? [:]); result(nil)
-        case "start":
-          try self.engine.start(call.arguments as? [String: Any] ?? [:]); result(nil)
-        case "pause": self.engine.pause(); result(nil)
-        case "resume": try self.engine.resume(); result(nil)
-        case "stop": self.engine.stop(); result(nil)
-        case "requestSnapshot": self.engine.emitCurrentSnapshot(); result(nil)
-        default: result(FlutterMethodNotImplemented)
-        }
-      } catch {
-        self.engine.fail("운동 정보를 불러오지 못했어요. 다시 시작해주세요.")
-        result(FlutterError(code: "engine", message: error.localizedDescription, details: nil))
+      switch call.method {
+      case "loadSettings": result(self.engine.loadSettings())
+      case "saveSettings":
+        self.engine.saveSettings(call.arguments as? [String: Any] ?? [:]); result(nil)
+      case "start":
+        self.engine.start(call.arguments as? [String: Any] ?? [:]); result(nil)
+      case "pause": self.engine.pause(); result(nil)
+      case "resume": self.engine.resume(); result(nil)
+      case "stop": self.engine.stop(); result(nil)
+      case "requestSnapshot": self.engine.emitCurrentSnapshot(); result(nil)
+      default: result(FlutterMethodNotImplemented)
       }
     }
     FlutterEventChannel(name: "rep_breath/events", binaryMessenger: messenger)
@@ -126,7 +121,6 @@ struct Segment: Equatable {
   let intervalNs: UInt64
   let beats: Int
   let endNs: UInt64
-  let capOnly: Bool
 }
 
 enum DueEvent: Equatable { case none, beat(Int), segmentEnd(scheduledEndNs: UInt64), heartbeat }
@@ -148,6 +142,12 @@ enum SessionTimeline {
   static let reanchorThresholdNs: UInt64 = 250_000_000
 
   /// Start stages before phase 0 (spec §14–16). Mirrors test/support/session_timeline.dart.
+  /// Whether a phase's breathing cue fires at `beatIndex` (0-based). Phase entry is beat 0; a resume
+  /// into beat 0 re-fires the cue (the pause tore it down). Hold/none never fire.
+  static func breathingCueShouldFire(enabled: Bool, cue: BreathingCue, beatIndex: Int) -> Bool {
+    enabled && beatIndex == 0 && cue != .hold && cue != .none
+  }
+
   static func startSequence(reminderPresent: Bool, countdownSeconds: Int,
                             transitionMs: Int, isPreview: Bool) -> [StartStage] {
     if isPreview { return [] }                              // preview: phases only
@@ -417,6 +417,42 @@ extension SessionTimeline {
   }
 }
 
+// MARK: Settings validation (§6.2 clamp-only, §7 old keys dropped)
+
+extension SessionTimeline {
+  static func validatedSettings(_ values: [String: Any]) -> [String: Any] {
+    func number(_ raw: Any?) -> Double? {
+      guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+      let d = n.doubleValue
+      return d.isFinite ? d : nil
+    }
+    // 리듬 간격: tenths 5..20 (0.5–2.0 s), default/NaN → 1.0. Pre-clamped so huge values can't trap.
+    let intervalSeconds = number(values["beatIntervalSeconds"]) ?? 1.0
+    let tenths = min(20.0, max(5.0, (min(100.0, max(-100.0, intervalSeconds)) * 10).rounded()))
+    let countdown = number(values["countdownSeconds"]).map { min(15.0, max(0.0, $0.rounded())) } ?? 5
+
+    // phaseBeatCounts: opaque keys (non-empty, ≤ 64 chars, ≤ 32 entries); values two (legacy) or three
+    // numbers (first, second, prep) each clamped 1..5; anything else dropped. Never a branch key.
+    var beatCounts: [String: [Int]] = [:]
+    if let raw = values["phaseBeatCounts"] as? [String: Any] {
+      for key in raw.keys.sorted() where !key.isEmpty && key.count <= 64 {
+        guard beatCounts.count < 32 else { break }
+        guard let pair = raw[key] as? [Any], pair.count == 2 || pair.count == 3 else { continue }
+        let beats = pair.compactMap(number).map { Int(min(5.0, max(1.0, $0.rounded()))) }
+        if beats.count == pair.count { beatCounts[key] = beats }
+      }
+    }
+    return [
+      "exerciseId": values["exerciseId"] as? String ?? "",
+      "beatIntervalSeconds": tenths / 10.0,
+      "phaseBeatCounts": beatCounts,
+      "countdownSeconds": Int(countdown),
+      "reminderEnabled": values["reminderEnabled"] as? Bool ?? false,
+      "breathingCueEnabled": values["breathingCueEnabled"] as? Bool ?? true,
+    ]
+  }
+}
+
 // MARK: - ReminderSpeaker (exercise-reminders design §4)
 
 /// Minimal speech sink the ReminderSpeaker drives. The real implementation is VoiceGuide
@@ -592,9 +628,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       })
     let remote = MPRemoteCommandCenter.shared()
     remote.playCommand.addTarget { [weak self] _ in
-      DispatchQueue.main.async {
-        do { try self?.resume() } catch { self?.fail("오디오를 재개하지 못했어요.") }
-      }
+      DispatchQueue.main.async { self?.resume() }
       return .success
     }
     remote.pauseCommand.addTarget { [weak self] _ in
@@ -615,55 +649,23 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
 
   func onCancel(withArguments arguments: Any?) -> FlutterError? { sink = nil; return nil }
 
-  // MARK: Settings (§6.2 clamp-only, §7 old keys dropped)
-
-  private func validatedSettings(_ values: [String: Any]) -> [String: Any] {
-    func number(_ raw: Any?) -> Double? {
-      guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
-      let d = n.doubleValue
-      return d.isFinite ? d : nil
-    }
-    // 리듬 간격: tenths 5..20 (0.5–2.0 s), default/NaN → 1.0. Pre-clamped so huge values can't trap.
-    let intervalSeconds = number(values["beatIntervalSeconds"]) ?? 1.0
-    let tenths = min(20.0, max(5.0, (min(100.0, max(-100.0, intervalSeconds)) * 10).rounded()))
-    let countdown = number(values["countdownSeconds"]).map { min(15.0, max(0.0, $0.rounded())) } ?? 5
-
-    // phaseBeatCounts: opaque keys (non-empty, ≤ 64 chars, ≤ 32 entries); values two (legacy) or three
-    // numbers (first, second, prep) each clamped 1..5; anything else dropped. Never a branch key.
-    var beatCounts: [String: [Int]] = [:]
-    if let raw = values["phaseBeatCounts"] as? [String: Any] {
-      for key in raw.keys.sorted() where !key.isEmpty && key.count <= 64 {
-        guard beatCounts.count < 32 else { break }
-        guard let pair = raw[key] as? [Any], pair.count == 2 || pair.count == 3 else { continue }
-        let beats = pair.compactMap(number).map { Int(min(5.0, max(1.0, $0.rounded()))) }
-        if beats.count == pair.count { beatCounts[key] = beats }
-      }
-    }
-    return [
-      "exerciseId": values["exerciseId"] as? String ?? "",
-      "beatIntervalSeconds": tenths / 10.0,
-      "phaseBeatCounts": beatCounts,
-      "countdownSeconds": Int(countdown),
-      "reminderEnabled": values["reminderEnabled"] as? Bool ?? false,
-      "breathingCueEnabled": values["breathingCueEnabled"] as? Bool ?? true,
-    ]
-  }
+  // MARK: Settings (validation lives in SessionTimeline.validatedSettings)
 
   func loadSettings() -> [String: Any] {
-    validatedSettings(UserDefaults.standard.dictionary(forKey: "workoutConfig") ?? [:])
+    SessionTimeline.validatedSettings(UserDefaults.standard.dictionary(forKey: "workoutConfig") ?? [:])
   }
 
   /// Replaces the whole dictionary, so the old firstPhaseDuration/secondPhaseDuration keys are
   /// dropped on the first save (§7).
   func saveSettings(_ values: [String: Any]) {
-    UserDefaults.standard.set(validatedSettings(values), forKey: "workoutConfig")
+    UserDefaults.standard.set(SessionTimeline.validatedSettings(values), forKey: "workoutConfig")
   }
 
   // MARK: Control surface
 
   /// Decode {plan: <map>}, validate (§6.2) BEFORE activation, activate the session + keep-alive,
   /// and begin the start stages (§3.2).
-  func start(_ arguments: [String: Any]) throws {
+  func start(_ arguments: [String: Any]) {
     stopEverything(emitState: false)
     guard let planMap = arguments["plan"] as? [String: Any] else {
       os_log("plan rejected: missing plan", log: engineLog, type: .error)
@@ -733,10 +735,10 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
   // MARK: Segment arming (§4.4 — the only armSegment form)
 
   private func arm(startNs: UInt64, intervalNs: UInt64, beats: Int, endNs: UInt64,
-                   capOnly: Bool, lastBeatFired: Int = 0) {
+                   lastBeatFired: Int = 0) {
     segmentToken += 1
     clock.armSegment(Segment(token: segmentToken, startNs: startNs, intervalNs: intervalNs,
-                             beats: beats, endNs: endNs, capOnly: capOnly),
+                             beats: beats, endNs: endNs),
                      lastBeatFired: lastBeatFired)
   }
 
@@ -756,7 +758,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       reminderLastActivityNs = anchorNs
       // Constant ceiling, never derived from the text; completion is the last didFinish.
       let ceilNs = UInt64(SessionTimeline.reminderCeilingMs) * 1_000_000
-      arm(startNs: anchorNs, intervalNs: ceilNs, beats: 0, endNs: anchorNs + ceilNs, capOnly: true)
+      arm(startNs: anchorNs, intervalNs: ceilNs, beats: 0, endNs: anchorNs + ceilNs)
       let ticket = currentTicket                   // captured AFTER arming
       emit()
       voice.reminder.play(plan.reminderMessages, callbacks: ReminderCallbacks(
@@ -781,7 +783,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       transitionType = type
       countdownRemaining = 0
       let lenNs = UInt64(durationMs) * 1_000_000
-      arm(startNs: anchorNs, intervalNs: lenNs, beats: 0, endNs: anchorNs + lenNs, capOnly: false)
+      arm(startNs: anchorNs, intervalNs: lenNs, beats: 0, endNs: anchorNs + lenNs)
       emit()                                       // no audio in a transition
     case .countdown(let seconds):
       state = .countdown
@@ -790,7 +792,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       countdownRemaining = seconds
       let secondNs: UInt64 = 1_000_000_000
       arm(startNs: anchorNs, intervalNs: secondNs, beats: seconds,
-          endNs: anchorNs + UInt64(seconds) * secondNs, capOnly: false)
+          endNs: anchorNs + UInt64(seconds) * secondNs)
       emit()
       voice.speakCountdownNumber(seconds)
     }
@@ -894,10 +896,11 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     state = runningState(forPhaseAt: index)
     let intervalNs = UInt64(plan.beatIntervalMs) * 1_000_000
     arm(startNs: startNs, intervalNs: intervalNs, beats: phase.beatCount,
-        endNs: startNs + UInt64(phase.beatCount) * intervalNs, capOnly: false)
+        endNs: startNs + UInt64(phase.beatCount) * intervalNs)
     emit()
     // Breathing Cue: one-shot at phase entry; never part of time math (§4.4 step 4).
-    if plan.breathingCueEnabled, phase.breathingCue != .hold, phase.breathingCue != .none {
+    if SessionTimeline.breathingCueShouldFire(enabled: plan.breathingCueEnabled,
+                                              cue: phase.breathingCue, beatIndex: 0) {
       cuePlayer.fire(phase.breathingCue)
     }
     metronome.tick(phase.metronomeTickSource)       // beat 1 at t = 0
@@ -946,8 +949,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
 
   func pause() {
     switch state {
-    case .reminder, .transition, .countdown, .breathingPreparation, .firstPhase, .secondPhase,
-         .repCompleted:
+    case .reminder, .transition, .countdown, .breathingPreparation, .firstPhase, .secondPhase:
       break
     default:
       return // no-op (idle / paused / stopped / completed / error / unsupported)
@@ -971,7 +973,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
     emit()
   }
 
-  func resume() throws {
+  func resume() {
     guard state == .paused, let from = pausedFrom, let plan else { return }
     do {
       try activate()
@@ -998,7 +1000,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       state = .countdown
       countdownRemaining = countdownTotal - k
       arm(startNs: startNs, intervalNs: secondNs, beats: countdownTotal,
-          endNs: startNs + UInt64(countdownTotal) * secondNs, capOnly: false, lastBeatFired: k)
+          endNs: startNs + UInt64(countdownTotal) * secondNs, lastBeatFired: k)
       emit()
       voice.speakCountdownNumber(countdownRemaining)
     case .breathingPreparation, .firstPhase, .secondPhase:
@@ -1010,12 +1012,14 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       state = runningState(forPhaseAt: currentPhaseIndex)
       currentBeat = k + 1
       arm(startNs: startNs, intervalNs: intervalNs, beats: phase.beatCount,
-          endNs: startNs + UInt64(phase.beatCount) * intervalNs, capOnly: false, lastBeatFired: k)
+          endNs: startNs + UInt64(phase.beatCount) * intervalNs, lastBeatFired: k)
       emit()
-      metronome.tick(phase.metronomeTickSource)     // that beat's tick; no cue re-fire
-    case .repCompleted:
-      // repCompleted is instantaneous: resume as the entry of the next phase.
-      enterPhase((currentPhaseIndex + 1) % plan.phases.count, at: now)
+      // Resuming into beat 0 replays its cue (fire-and-forget); later beats have no cue.
+      if SessionTimeline.breathingCueShouldFire(enabled: plan.breathingCueEnabled,
+                                                cue: phase.breathingCue, beatIndex: k) {
+        cuePlayer.fire(phase.breathingCue)
+      }
+      metronome.tick(phase.metronomeTickSource)     // that beat's tick
     default:
       stop()
     }
@@ -1175,8 +1179,6 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
 
 /// Snapshot of the armed segment taken by freeze() (§5.3 formulas), before the timer is cancelled.
 private struct FrozenPosition {
-  let segment: Segment
-  let elapsedNs: UInt64     // clamped to [0, len − 1] (§5.3)
   let beatIndex: Int        // 0-based; 0 for beat-less segments
   let remainingMs: Int64    // ≥ 0
 }
@@ -1241,8 +1243,7 @@ private final class PhaseClock {
         ? SessionTimeline.beatIndex(elapsedNs: elapsedNs, intervalNs: seg.intervalNs, beats: seg.beats)
         : 0
       let remainingMs = max(0, SessionTimeline.deltaNs(seg.endNs, nowNs) / 1_000_000)
-      return FrozenPosition(segment: seg, elapsedNs: elapsedNs, beatIndex: beatIndex,
-                            remainingMs: remainingMs)
+      return FrozenPosition(beatIndex: beatIndex, remainingMs: remainingMs)
     }
   }
 

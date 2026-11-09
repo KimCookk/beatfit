@@ -10,13 +10,13 @@ final class SessionTimelineTests: XCTestCase {
   private func segment(token: UInt64 = 1, intervalMs: UInt64, beats: Int) -> Segment {
     let intervalNs = intervalMs * ms
     return Segment(token: token, startNs: start, intervalNs: intervalNs, beats: beats,
-                   endNs: start + UInt64(beats) * intervalNs, capOnly: false)
+                   endNs: start + UInt64(beats) * intervalNs)
   }
 
   private func beatless(token: UInt64 = 1, lengthMs: UInt64) -> Segment {
     let len = lengthMs * ms
     return Segment(token: token, startNs: start, intervalNs: len, beats: 0,
-                   endNs: start + len, capOnly: false)
+                   endNs: start + len)
   }
 
   // MARK: TC-1 / TC-2 / TC-11 / spec §25 — durations and beat deadlines
@@ -633,5 +633,124 @@ final class ReminderSpeakerTests: XCTestCase {
       UInt64(SessionTimeline.reminderCeilingMs) / 2)
     XCTAssertLessThan(UInt64(SessionTimeline.reminderMaxMessageChars) * msPerChar * 1_000_000,
                       SessionTimeline.reminderStallTimeoutNs)
+  }
+}
+
+/// SessionTimeline.validatedSettings (persisted-settings contract). Legacy two-entry
+/// phaseBeatCounts stay pairs natively; the Dart decoder (ExerciseSessionConfiguration.fromMap)
+/// adds the prep default of 2.
+final class SettingsValidationTests: XCTestCase {
+  private func counts(_ out: [String: Any]) -> [String: [Int]] {
+    out["phaseBeatCounts"] as? [String: [Int]] ?? [:]
+  }
+
+  func testEmptyInputFallsBackToDefaults() {
+    let out = SessionTimeline.validatedSettings([:])
+    XCTAssertEqual(out["exerciseId"] as? String, "")
+    XCTAssertEqual(out["beatIntervalSeconds"] as? Double, 1.0)
+    XCTAssertEqual(out["countdownSeconds"] as? Int, 5)
+    XCTAssertEqual(out["reminderEnabled"] as? Bool, false)
+    XCTAssertEqual(out["breathingCueEnabled"] as? Bool, true)
+    XCTAssertTrue(counts(out).isEmpty)
+  }
+
+  func testUnknownKeysAreDropped() {
+    let out = SessionTimeline.validatedSettings(
+      ["firstPhaseDuration": 3, "secondPhaseDuration": 3, "guidanceEnabled": true])
+    XCTAssertEqual(Set(out.keys), ["exerciseId", "beatIntervalSeconds", "phaseBeatCounts",
+                                   "countdownSeconds", "reminderEnabled", "breathingCueEnabled"])
+  }
+
+  func testValidValuesPassThrough() {
+    let out = SessionTimeline.validatedSettings([
+      "exerciseId": "squat", "beatIntervalSeconds": 1.5, "countdownSeconds": 3,
+      "reminderEnabled": true, "breathingCueEnabled": false,
+      "phaseBeatCounts": ["squat": [2, 1, 3]],
+    ])
+    XCTAssertEqual(out["exerciseId"] as? String, "squat")
+    XCTAssertEqual(out["beatIntervalSeconds"] as? Double, 1.5)
+    XCTAssertEqual(out["countdownSeconds"] as? Int, 3)
+    XCTAssertEqual(out["reminderEnabled"] as? Bool, true)
+    XCTAssertEqual(out["breathingCueEnabled"] as? Bool, false)
+    XCTAssertEqual(counts(out)["squat"], [2, 1, 3])
+  }
+
+  func testLegacyTwoEntryBeatCountsStayPairs() {
+    let out = SessionTimeline.validatedSettings(["phaseBeatCounts": ["bicepCurl": [2, 3]]])
+    XCTAssertEqual(counts(out)["bicepCurl"], [2, 3])
+  }
+
+  func testBadBeatCountShapesAreDropped() {
+    let out = SessionTimeline.validatedSettings(["phaseBeatCounts": [
+      "one": [1], "four": [1, 2, 3, 4], "notList": 3, "": [1, 2],
+      String(repeating: "x", count: 65): [1, 2], "ok": [1, 2],
+    ] as [String: Any]])
+    XCTAssertEqual(Set(counts(out).keys), ["ok"])
+  }
+
+  func testOutOfRangeValuesClamp() {
+    let out = SessionTimeline.validatedSettings([
+      "beatIntervalSeconds": 0.1, "countdownSeconds": 99,
+      "phaseBeatCounts": ["a": [0, 9, -4], "b": [3.6, 1.4]] as [String: Any],
+    ])
+    XCTAssertEqual(out["beatIntervalSeconds"] as? Double, 0.5)
+    XCTAssertEqual(out["countdownSeconds"] as? Int, 15)
+    XCTAssertEqual(counts(out)["a"], [1, 5, 1])
+    XCTAssertEqual(counts(out)["b"], [4, 1])
+    let hi = SessionTimeline.validatedSettings(["beatIntervalSeconds": 9, "countdownSeconds": -3])
+    XCTAssertEqual(hi["beatIntervalSeconds"] as? Double, 2.0)
+    XCTAssertEqual(hi["countdownSeconds"] as? Int, 0)
+  }
+
+  func testNonFiniteAndHugeValuesDoNotTrap() {
+    let nan = SessionTimeline.validatedSettings(
+      ["beatIntervalSeconds": Double.nan, "countdownSeconds": Double.infinity])
+    XCTAssertEqual(nan["beatIntervalSeconds"] as? Double, 1.0)
+    XCTAssertEqual(nan["countdownSeconds"] as? Int, 5)
+    let huge = SessionTimeline.validatedSettings([
+      "beatIntervalSeconds": 1e300, "countdownSeconds": 1e300,
+      "phaseBeatCounts": ["a": [1e300, -1e300], "b": [Double.infinity, 2]] as [String: Any],
+    ])
+    XCTAssertEqual(huge["beatIntervalSeconds"] as? Double, 2.0)
+    XCTAssertEqual(huge["countdownSeconds"] as? Int, 15)
+    XCTAssertEqual(counts(huge)["a"], [5, 1])
+    XCTAssertNil(counts(huge)["b"])
+  }
+
+  func testBoolIsNotANumber() {
+    let out = SessionTimeline.validatedSettings([
+      "beatIntervalSeconds": true, "countdownSeconds": true,
+      "phaseBeatCounts": ["a": [true, 2], "b": [1, 2]] as [String: Any],
+    ])
+    XCTAssertEqual(out["beatIntervalSeconds"] as? Double, 1.0)
+    XCTAssertEqual(out["countdownSeconds"] as? Int, 5)
+    XCTAssertNil(counts(out)["a"])
+    XCTAssertEqual(counts(out)["b"], [1, 2])
+  }
+
+  func testWrongTypedTogglesFallBackToDefaults() {
+    let out = SessionTimeline.validatedSettings(
+      ["reminderEnabled": 1, "breathingCueEnabled": "no", "exerciseId": 7])
+    XCTAssertEqual(out["reminderEnabled"] as? Bool, false)
+    XCTAssertEqual(out["breathingCueEnabled"] as? Bool, true)
+    XCTAssertEqual(out["exerciseId"] as? String, "")
+  }
+}
+
+/// Resume-at-beat-0 breathing cue decision (shared with phase entry).
+final class BreathingCueDecisionTests: XCTestCase {
+  func testFiresOnlyAtBeatZeroWhenEnabled() {
+    for cue in [BreathingCue.inhale, .exhale] {
+      XCTAssertTrue(SessionTimeline.breathingCueShouldFire(enabled: true, cue: cue, beatIndex: 0))
+      XCTAssertFalse(SessionTimeline.breathingCueShouldFire(enabled: false, cue: cue, beatIndex: 0))
+      XCTAssertFalse(SessionTimeline.breathingCueShouldFire(enabled: true, cue: cue, beatIndex: 1))
+      XCTAssertFalse(SessionTimeline.breathingCueShouldFire(enabled: true, cue: cue, beatIndex: 3))
+    }
+  }
+
+  func testHoldAndNoneNeverFire() {
+    for cue in [BreathingCue.hold, .none] {
+      XCTAssertFalse(SessionTimeline.breathingCueShouldFire(enabled: true, cue: cue, beatIndex: 0))
+    }
   }
 }
