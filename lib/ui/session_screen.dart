@@ -29,7 +29,6 @@ class RepSessionScreen extends StatelessWidget {
   bool get _countdown => _state == SessionState.countdown;
   bool get _transition => _state == SessionState.transition;
   bool get _unsupported => _state == SessionState.unsupported;
-  bool get _error => _state == SessionState.error;
 
   // The active-phase states that drive the big rep-count + ring layout.
   static const _phaseStates = {
@@ -60,12 +59,6 @@ class RepSessionScreen extends StatelessWidget {
     if (_unsupported) {
       return _TerminalCard(
         message: snapshot.message ?? 'iOS 전용 기능이에요. iOS 기기에서 사용해주세요.',
-        onStop: onStop,
-      );
-    }
-    if (_error) {
-      return _ErrorCard(
-        message: snapshot.message ?? '소리를 재생하지 못했어요. 다시 시작해주세요.',
         onStop: onStop,
       );
     }
@@ -355,46 +348,6 @@ class _TerminalCard extends StatelessWidget {
             ),
             const SizedBox(height: 24),
             RepActionButton(label: '돌아가기', symbol: '←', onPressed: onStop),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-/// The recoverable-error card WITH a retry affordance (stop returns to
-/// settings where the user can start again). Distinct from [_TerminalCard].
-class _ErrorCard extends StatelessWidget {
-  const _ErrorCard({required this.message, required this.onStop});
-
-  final String message;
-  final VoidCallback onStop;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, size: 48, color: Color(0xFFFFA59A)),
-            const SizedBox(height: 20),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                message,
-                key: const ValueKey('error-card'),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            RepActionButton(label: '다시 시도', symbol: '↻', onPressed: onStop),
           ],
         ),
       ),
