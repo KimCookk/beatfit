@@ -366,8 +366,8 @@ class _ScrollFade extends StatelessWidget {
   );
 }
 
-/// A labeled ON/OFF switch row with helper copy, used for the breathing-
-/// guidance and reminder toggles.
+/// A labeled ON/OFF switch row with helper copy, used for the breathing-cue
+/// and reminder toggles.
 class _ToggleSetting extends StatelessWidget {
   const _ToggleSetting({
     required this.label,

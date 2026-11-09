@@ -656,7 +656,7 @@ final class SettingsValidationTests: XCTestCase {
 
   func testUnknownKeysAreDropped() {
     let out = SessionTimeline.validatedSettings(
-      ["firstPhaseDuration": 3, "secondPhaseDuration": 3, "guidanceEnabled": true])
+      ["firstPhaseDuration": 3, "secondPhaseDuration": 3, "legacyKey": true])
     XCTAssertEqual(Set(out.keys), ["exerciseId", "beatIntervalSeconds", "phaseBeatCounts",
                                    "countdownSeconds", "reminderEnabled", "breathingCueEnabled"])
   }

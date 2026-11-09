@@ -82,7 +82,7 @@ void main() {
     await tester.pumpWidget(RepBreathApp(platform: platform));
     await tester.pumpAndSettle();
 
-    // Breathing guidance ON by default with the verbatim helper copy.
+    // Breathing cue ON by default with the verbatim helper copy.
     expect(platform.saved.breathingCueEnabled, isTrue);
     expect(find.text('동작이 바뀔 때 들이마시고 내쉬는 타이밍을 알려드려요.'), findsOneWidget);
 
