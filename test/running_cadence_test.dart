@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rep_breath/exercise.dart';
+import 'package:rep_breath/session_plan.dart';
 
 void main() {
   group('running exercise', () {
@@ -78,5 +79,74 @@ void main() {
       expect(cfg.copyWith(countdownSeconds: 3).runningCadence, 175);
       expect(cfg.copyWith(runningCadence: 160).runningCadence, 160);
     });
+  });
+
+  group('buildPlan for running', () {
+    SessionPlan plan(ExerciseSessionConfiguration cfg) =>
+        buildPlan(ExerciseRepository.byId('running'), cfg);
+
+    test('170 spm plans one tick per 0.706 s', () {
+      final p = plan(ExerciseSessionConfiguration(exerciseId: 'running'));
+      expect(p.beatIntervalSeconds, closeTo(120 / 170, 1e-12));
+      expect((p.beatIntervalSeconds * 1000).round(), 706);
+    });
+
+    test('every preset maps to 120 / spm', () {
+      for (final spm in RunningCadence.presets) {
+        final p = plan(
+          ExerciseSessionConfiguration(
+            exerciseId: 'running',
+            runningCadence: spm,
+          ),
+        );
+        expect(
+          p.beatIntervalSeconds,
+          closeTo(120 / spm, 1e-12),
+          reason: '$spm',
+        );
+      }
+      expect(
+        plan(
+          ExerciseSessionConfiguration(
+            exerciseId: 'running',
+            runningCadence: 160,
+          ),
+        ).beatIntervalSeconds,
+        0.75,
+      );
+    });
+
+    test('is one silent tick phase that never counts reps', () {
+      final p = plan(ExerciseSessionConfiguration(exerciseId: 'running'));
+      expect(p.phases.length, 1);
+      final phase = p.phases.single;
+      expect(phase.id, 'active');
+      expect(phase.type, PhaseType.active);
+      expect(phase.displayName, '러닝');
+      expect(phase.beatCount, 1);
+      expect(phase.breathingCue, BreathingCue.none);
+      expect(phase.metronomeTickSource, 'tick_active');
+      expect(phase.completesRep, isFalse);
+      expect((p.toMap()['phases'] as List).length, 1);
+    });
+
+    test(
+      'reminder and breathing flags are off even when enabled in config',
+      () {
+        final p = plan(
+          ExerciseSessionConfiguration(
+            exerciseId: 'running',
+            reminderEnabled: true,
+            breathingCueEnabled: true,
+            countdownSeconds: 7,
+          ),
+        );
+        expect(p.reminderEnabled, isFalse);
+        expect(p.breathingCueEnabled, isFalse);
+        expect(p.reminderMessages, isEmpty);
+        expect(p.countdownSeconds, 7);
+        expect(p.transitionIntervalSeconds, 1.0);
+      },
+    );
   });
 }

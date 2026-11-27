@@ -258,6 +258,7 @@ SessionPlan buildPlan(
   ExerciseSessionConfiguration cfg, {
   bool isPreview = false,
 }) {
+  if (exercise.isCadence) return _buildCadencePlan(exercise, cfg, isPreview);
   final phases = <WorkoutPhase>[
     for (final phase in exercise.breathingPattern.template)
       WorkoutPhase(
@@ -284,6 +285,37 @@ SessionPlan buildPlan(
     breathingCueEnabled: cfg.breathingCueEnabled,
     reminderEnabled: cfg.reminderEnabled,
     reminderMessages: resolveReminder ? exercise.reminderMessages : const [],
+    isPreview: isPreview,
+    transitionIntervalSeconds: workoutTransitionInterval.inMilliseconds / 1000,
+  );
+}
+
+/// Cadence (running) plan: one silent single-beat phase looped by native. The
+/// interval is exact (`120 / spm`, one tick per two steps) — never rounded to
+/// the 0.1 s grid used by rep exercises. No breathing, reminder or rep speech.
+SessionPlan _buildCadencePlan(
+  Exercise exercise,
+  ExerciseSessionConfiguration cfg,
+  bool isPreview,
+) {
+  final phase = exercise.breathingPattern.firstNonPrepPhase;
+  return SessionPlan(
+    beatIntervalSeconds: RunningCadence.tickIntervalSeconds(cfg.runningCadence),
+    countdownSeconds: cfg.countdownSeconds,
+    phases: [
+      WorkoutPhase(
+        id: phase.id,
+        type: phase.type,
+        displayName: phase.displayName,
+        beatCount: 1,
+        breathingCue: BreathingCue.none,
+        metronomeTickSource: _tickSourceFor(phase.type),
+        completesRep: false,
+      ),
+    ],
+    breathingCueEnabled: false,
+    reminderEnabled: false,
+    reminderMessages: const [],
     isPreview: isPreview,
     transitionIntervalSeconds: workoutTransitionInterval.inMilliseconds / 1000,
   );
