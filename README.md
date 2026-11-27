@@ -52,7 +52,7 @@ fvm flutter test
 fvm flutter run
 ```
 
-Android 최소 API는 26입니다. 앱 ID / iOS bundle ID는 `com.kts.beatfit`입니다.
+Android 최소 API는 26입니다. 앱 ID / iOS bundle ID는 `com.kts.beatfitapp`입니다.
 
 ## iPhone에서 독립 실행하기
 
@@ -77,7 +77,7 @@ Flutter CLI를 사용할 경우 `fvm flutter run --release -d <iPhone 기기 ID>
 ### 최초 연결
 
 1. 개인 GitHub 계정에 `rep_breath` **비공개** 빈 저장소를 만듭니다.
-2. Firebase Console에서 새 프로젝트와 Android 앱을 등록합니다. 패키지명은 `com.kts.beatfit`입니다. Analytics나 앱 내부 Firebase SDK는 필요하지 않습니다.
+2. Firebase Console에서 새 프로젝트와 Android 앱을 등록합니다. 패키지명은 `com.kts.beatfitapp`입니다. Analytics나 앱 내부 Firebase SDK는 필요하지 않습니다.
 3. App Distribution에서 `testers` 그룹을 만들고 본인의 테스트용 Google 계정을 추가합니다.
 4. 배포용 Google 서비스 계정에 **Firebase App Distribution Admin** 역할을 부여합니다. JSON 키는 GitHub Secrets에 직접 등록하며 코드나 대화에 붙여넣지 않습니다. 이후 키 없는 Workload Identity Federation으로 전환할 수 있습니다.
 5. Android 배포 서명 키를 생성합니다. 키와 비밀번호를 안전하게 보관하고 업데이트 때 같은 키를 사용합니다. `.local/`은 Git에서 제외합니다.
