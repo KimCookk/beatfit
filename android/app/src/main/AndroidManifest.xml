@@ -2,7 +2,7 @@
     <!-- Android is kept compiling only (NFR-11); the native engine is a thin stub,
          so no wake-lock / foreground-service / notification permissions are needed. -->
     <application
-        android:label="Rep Breath"
+        android:label="비트핏"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

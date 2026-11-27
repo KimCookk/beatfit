@@ -1169,7 +1169,7 @@ private final class WorkoutEngine: NSObject, FlutterStreamHandler {
       MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     } else {
       MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-        MPMediaItemPropertyTitle: "Rep Breath",
+        MPMediaItemPropertyTitle: "비트핏",
         MPMediaItemPropertyArtist: state == .paused ? "일시정지" : "운동 안내",
         MPNowPlayingInfoPropertyIsLiveStream: true,
         MPNowPlayingInfoPropertyPlaybackRate: state == .paused ? 0.0 : 1.0,

@@ -23,7 +23,7 @@ class RepBreathApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Rep Breath',
+    title: '비트핏',
     debugShowCheckedModeBanner: false,
     theme: RepTheme.data,
     home: WorkoutHome(platform: platform),
