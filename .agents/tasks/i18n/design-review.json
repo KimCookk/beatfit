@@ -1,0 +1,46 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "HIGH",
+      "area": "configuration / gen-l10n output mode",
+      "location": "design.md → Configuration and generated code → 'Decision: generated vs synthetic package import'; all `package:flutter_gen/gen_l10n/...` imports",
+      "problem": "Design asserts without verification that the synthetic `package:flutter_gen` output is the Flutter 3.x default. That mode is deprecated/being removed on recent Flutter and may emit a deprecation or require `synthetic-package: false`. If wrong on the pinned 3.44.4 SDK it breaks the 'flutter analyze/test green' acceptance gate (NFR-4/AC-13) and every generated-import line.",
+      "fix": "Verify the actual gen-l10n output mode on the pinned SDK (fvm flutter gen-l10n --help / throwaway run), or default to `synthetic-package: false` + `output-dir: lib/l10n/generated` and change imports to the real package/relative path. State the verified import path in the design."
+    },
+    {
+      "id": 2,
+      "severity": "MEDIUM",
+      "area": "ICU / locale-stable numbers",
+      "location": "design.md → Units and composed semantics (a11yRepCount row/bullet); Invariants and ownership",
+      "problem": "FR-5 and the design's own invariant forbid passing numbers through ICU numeric placeholders, but a11yRepCount's `{count}` inside the plural message is locale-formatted by intl (e.g. grouping separators in en for large counts). This contradiction between sections is not acknowledged or bounded.",
+      "fix": "Either carve out an explicit exception in the invariant (a11y rep count numeral is locale-formatted and that is acceptable for a small-integer spoken label), or pass a pre-formatted ASCII String for the displayed numeral while keeping the int for plural selection."
+    },
+    {
+      "id": 3,
+      "severity": "MEDIUM",
+      "area": "native error i18n — resolver specification",
+      "location": "design.md → Resulting error ARB keys + errorMessage(l10n, code) paragraph",
+      "problem": "The errorMessage code→getter mapping (wire codes like 'audioPrepareFailed' vs ARB getters like errorAudioPrepareFailed) is described but never written out; a reader cannot confirm every one of the ~10 codes maps to a getter, and it is the single most likely place for a silent typo that routes a real error to the generic default.",
+      "fix": "Write the full switch body mapping each code to its l10n.errorXxx getter with a `_` → errorPlaybackFailed default, and add a unit-test obligation asserting every native-catalog code has a non-default mapping."
+    },
+    {
+      "id": 4,
+      "severity": "NIT",
+      "area": "configuration",
+      "location": "design.md → Configuration and generated code (`intl: any`)",
+      "problem": "`intl: any` can surface a resolver hint and is discouraged style; flutter_localizations already constrains intl.",
+      "fix": "Declare intl with the caret range the SDK resolves to (read from pubspec.lock), or drop the direct intl dependency if nothing in lib/ imports package:intl. Keep pubspec.lock committed."
+    },
+    {
+      "id": 5,
+      "severity": "NIT",
+      "area": "accessibility string quality",
+      "location": "design.md → Units and composed semantics (a11yGuidancePosition en value)",
+      "problem": "With the fallback label substituted the English a11y string becomes 'Guide get into position', which is ungrammatical; the ko mirror reads naturally but the English literal does not.",
+      "fix": "Add a separate a11yGuidancePositionGeneric key ('Get into position') for the null-exercise case and use '{exercise}: get into position' for the named case."
+    }
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/i18n/design-review.md"
+}

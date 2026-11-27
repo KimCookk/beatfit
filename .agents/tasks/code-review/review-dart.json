@@ -1,0 +1,15 @@
+{
+  "approved": true,
+  "findings": [
+    {"severity":"MEDIUM","file":"lib/ui/settings_screen.dart","line":618,"title":"Wheel sheet overflows in landscape; 완료 may be unreachable (likely)","fix":"Use isScrollControlled: true and wrap sheet content in SingleChildScrollView, or lock portrait."},
+    {"severity":"LOW","file":"lib/main.dart","line":94,"title":"Stale error banner replays after foreground resume / reload","fix":"Only show the banner on entering error state, or clear _error on idle/stopped."},
+    {"severity":"LOW","file":"lib/main.dart","line":163,"title":"Settings save failure shows audio error and leaves workout view","fix":"Give _change its own catch with a settings message and keep _workout unchanged."},
+    {"severity":"LOW","file":"lib/main.dart","line":163,"title":"Picker result silently dropped when busy (possible)","fix":"Queue the latest config while busy or retry after the sheet closes."},
+    {"severity":"LOW","file":"lib/main.dart","line":120,"title":"After load failure, Start overwrites saved settings with defaults (possible)","fix":"Disable Start or skip saveSettings until a load has succeeded."},
+    {"severity":"LOW","file":"lib/ui/settings_screen.dart","line":181,"title":"Ratio summary and wheel items may overflow at max text scale (possible)","fix":"Wrap summary in Flexible+FittedBox(scaleDown) and use FittedBox in wheel items."},
+    {"severity":"LOW","file":"lib/ui/settings_screen.dart","line":527,"title":"Row hints hidden from screen readers; duplicate labels","fix":"Put hint into outer Semantics hint: and drop the duplicated value label."},
+    {"severity":"NIT","file":"lib/ui/session_screen.dart","line":310,"title":"Ring not re-anchored on same-phase resync (possible)","fix":"Include a resync marker or phaseRemainingMs bucket in the ring key, or soften the comment."},
+    {"severity":"NIT","file":"lib/ui/session_screen.dart","line":368,"title":"_ErrorCard unreachable; test-only fromMap/dispose","fix":"Remove _ErrorCard branch or route error to it; keep fromMap only if tests need it."}
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/code-review/review-dart.md"
+}

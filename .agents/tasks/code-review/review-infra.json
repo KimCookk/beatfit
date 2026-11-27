@@ -1,0 +1,13 @@
+{
+  "approved": true,
+  "findings": [
+    {"severity": "MEDIUM", "file": "ios/Runner/AppDelegate.swift", "line": 620, "title": "Native settings validation/migration (legacy 2->3 beat entries, clamps) has no XCTest", "fix": "Make validatedSettings a static pure function and add XCTests for legacy pair, triple, NaN/huge values."},
+    {"severity": "LOW", "file": "test/support/session_timeline.dart", "line": 63, "title": "Dart timeline mirror only checked against itself; reminder-present predicate at AppDelegate.swift:713 is untested natively", "fix": "Extract the predicate into SessionTimeline in Swift and cover it with an XCTest."},
+    {"severity": "LOW", "file": "ios/RunnerTests/RunnerTests.swift", "line": 1, "title": "No tests for engine pause/resume, phase-kind mapping for squat prep, or empty tick source", "fix": "Add pure-function XCTests for phase-kind mapping and empty tick source; verify pause/resume on device."},
+    {"severity": "LOW", "file": "test/exercise_reminders_test.dart", "line": 156, "title": "Tests grep Swift source text and fail on any comment containing an exercise id", "fix": "Drop the bare exercise-id substring check or scope it to string literals."},
+    {"severity": "LOW", "file": "test/app_test.dart", "line": 9, "title": "FakeWorkout duplicated in four test files", "fix": "Move a single FakeWorkout into test/support/."},
+    {"severity": "LOW", "file": ".agents/tasks", "line": 0, "title": "10 untracked .agents leftovers (incl. abandoned phase-voice-cue) and ~650KB screenshots tracked", "fix": "Commit useful review docs, delete phase-voice-cue, stop committing screenshots."},
+    {"severity": "NIT", "file": "android/app/src/main/kotlin/io/github/kimcookk/rep_breath/WorkoutService.kt", "line": 27, "title": "Android default exerciseId differs from iOS; applicationId differs from namespace; Android build not run", "fix": "No action required."}
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/code-review/review-infra.md"
+}

@@ -1,0 +1,16 @@
+{
+  "approved": true,
+  "findings": [
+    {"severity":"LOW","file":"ios/Runner/AppDelegate.swift","line":581,"title":"Cached AVAudioPlayers not rebuilt after mediaServicesWereReset (possible)","fix":"In the reset observer, clear MetronomePlayer.players and re-preload BreathingCuePlayer players."},
+    {"severity":"LOW","file":"ios/Runner/AppDelegate.swift","line":1006,"title":"Resume at beat 0 plays tick but not the breathing cue","fix":"When k == 0 and breathingCueEnabled, call cuePlayer.fire(phase.breathingCue) in the resume phase branch."},
+    {"severity":"LOW","file":"ios/Runner/AppDelegate.swift","line":1064,"title":"setActive(false) failure swallowed with try? (possible)","fix":"Log the error and keep active=true on failure so the next teardown retries."},
+    {"severity":"LOW","file":"ios/Runner/AppDelegate.swift","line":219,"title":"validatePlan does not require a completesRep phase","fix":"Reject non-preview plans with no completesRep phase as .invalid(\"completesRep\")."},
+    {"severity":"LOW","file":"ios/Runner/AppDelegate.swift","line":940,"title":"Rep-count voice starts together with next phase cue and tick (possible)","fix":"Listen on device; if muddy, delay the cue slightly or skip the tick on that entry."},
+    {"severity":"LOW","file":"ios/RunnerTests/RunnerTests.swift","line":1,"title":"No tests for squat prep (empty tick source) or engine pause/resume/stop","fix":"Add a validatePlan test with a breathingPreparation phase and empty metronomeTickSource; make the engine state machine injectable for tests."},
+    {"severity":"NIT","file":"ios/Runner/AppDelegate.swift","line":129,"title":"Dead code: Segment.capOnly, FrozenPosition.segment/elapsedNs, unreachable repCompleted branches, unreachable catch in channel handler","fix":"Remove the unused fields and branches."},
+    {"severity":"NIT","file":"ios/Runner/AppDelegate.swift","line":219,"title":"Native clamp bounds are wider than Dart bounds (0.2..5 s, 16 beats, 60 s countdown)","fix":"Document as intentional headroom in the contract."},
+    {"severity":"NIT","file":"ios/Runner/AppDelegate.swift","line":1195,"title":"Clock queue uses default QoS; remote commands likely inert with mixWithOthers","fix":"Create the queue with qos .userInteractive; verify or drop MPRemoteCommandCenter handlers."},
+    {"severity":"NIT","file":"ios/Runner/AppDelegate.swift","line":1,"title":"Single 1582-line file","fix":"Split into Timeline, Engine, Clock and Audio files when convenient."}
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/code-review/review-ios.md"
+}

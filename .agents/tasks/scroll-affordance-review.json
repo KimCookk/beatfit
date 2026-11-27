@@ -1,0 +1,18 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "label": "Subtle bottom fade",
+      "severity": "non-blocking",
+      "confidence": "possible",
+      "detail": "The 40pt background→transparent gradient is barely perceptible on the near-black background in the preparation capture, so the 'more below' hint rests largely on the auto-scroll rather than the fade. Consider a slightly taller fade or a faint scrollbar if field testing shows users still miss it."
+    },
+    {
+      "label": "Auto-scroll only on mode entry",
+      "severity": "non-blocking",
+      "confidence": "confirmed",
+      "detail": "The dropdown is auto-revealed only on the preparation→reminder transition, not whenever it sits below the fold (e.g. first load already in reminder mode). Matches the plan's stated scope; flagged so it isn't mistaken for universal behavior."
+    }
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/scroll-affordance-review.md"
+}

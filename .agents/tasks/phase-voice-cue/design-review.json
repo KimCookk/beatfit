@@ -1,0 +1,11 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {"id": 1, "severity": "MEDIUM", "title": "Swift `let` props with defaults are excluded from the memberwise init; validatePlan could not set guidanceText/guidanceCueEnabled", "fix": "Declare them `var ... = default` last in WorkoutPhase/DecodedPlan (or write explicit inits), pass them explicitly in validatePlan, add a decode round-trip test with guidanceCueEnabled=false"},
+    {"id": 2, "severity": "NIT", "title": "GuidanceSpeaker.output must be weak like ReminderSpeaker (retain cycle with VoiceGuide)", "fix": "private weak var output: SpeechOutput?"},
+    {"id": 3, "severity": "NIT", "title": "Settings widget test file unnamed; app_test.dart:296 order list and workout_test.dart:22-29/274-278 edits not listed", "fix": "Name reminder_mode_test.dart:85, app_test.dart:296, workout_test.dart edits"},
+    {"id": 4, "severity": "NIT", "title": "Ordinal 열 classified as both short and long in §4a", "fix": "Mark 열 borderline, M1 decides"},
+    {"id": 5, "severity": "NIT", "title": "M1 fallback raises the existing rep-count speech rate (scope note)", "fix": "Record it as an intentional change to the rep voice"}
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/phase-voice-cue/design-review.md"
+}
