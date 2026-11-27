@@ -430,6 +430,8 @@ extension SessionTimeline {
     let intervalSeconds = number(values["beatIntervalSeconds"]) ?? 1.0
     let tenths = min(20.0, max(5.0, (min(100.0, max(-100.0, intervalSeconds)) * 10).rounded()))
     let countdown = number(values["countdownSeconds"]).map { min(15.0, max(0.0, $0.rounded())) } ?? 5
+    // 러닝 케이던스(걸음/분): 100..220, default/NaN → 170. Pre-clamped so huge values can't trap.
+    let cadence = number(values["runningCadence"]).map { min(220.0, max(100.0, $0.rounded())) } ?? 170
 
     // phaseBeatCounts: opaque keys (non-empty, ≤ 64 chars, ≤ 32 entries); values two (legacy) or three
     // numbers (first, second, prep) each clamped 1..5; anything else dropped. Never a branch key.
@@ -449,6 +451,7 @@ extension SessionTimeline {
       "countdownSeconds": Int(countdown),
       "reminderEnabled": values["reminderEnabled"] as? Bool ?? false,
       "breathingCueEnabled": values["breathingCueEnabled"] as? Bool ?? true,
+      "runningCadence": Int(cadence),
     ]
   }
 }

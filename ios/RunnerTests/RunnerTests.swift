@@ -658,7 +658,23 @@ final class SettingsValidationTests: XCTestCase {
     let out = SessionTimeline.validatedSettings(
       ["firstPhaseDuration": 3, "secondPhaseDuration": 3, "legacyKey": true])
     XCTAssertEqual(Set(out.keys), ["exerciseId", "beatIntervalSeconds", "phaseBeatCounts",
-                                   "countdownSeconds", "reminderEnabled", "breathingCueEnabled"])
+                                   "countdownSeconds", "reminderEnabled", "breathingCueEnabled",
+                                   "runningCadence"])
+  }
+
+  func testRunningCadenceDefaultsTo170() {
+    XCTAssertEqual(SessionTimeline.validatedSettings([:])["runningCadence"] as? Int, 170)
+  }
+
+  func testRunningCadencePassesThroughAndClamps() {
+    func cadence(_ raw: Any) -> Int? {
+      SessionTimeline.validatedSettings(["runningCadence": raw])["runningCadence"] as? Int
+    }
+    XCTAssertEqual(cadence(175), 175)
+    XCTAssertEqual(cadence(0), 100)
+    XCTAssertEqual(cadence(999), 220)
+    XCTAssertEqual(cadence(Double.nan), 170)
+    XCTAssertEqual(cadence("x"), 170)
   }
 
   func testValidValuesPassThrough() {
