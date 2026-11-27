@@ -54,7 +54,10 @@ void main() {
   group('reminder cue content (spec §10–16)', () {
     test('every catalog exercise has an expected cue list', () {
       expect(
-        ExerciseRepository.items.map((e) => e.id).toSet(),
+        ExerciseRepository.items
+            .where((e) => !e.isCadence)
+            .map((e) => e.id)
+            .toSet(),
         expectedCues.keys.toSet(),
       );
     });
@@ -69,7 +72,7 @@ void main() {
     }
 
     test('3 cues per exercise, squat exactly 4', () {
-      for (final e in ExerciseRepository.items) {
+      for (final e in ExerciseRepository.items.where((e) => !e.isCadence)) {
         expect(e.reminders.length, inInclusiveRange(3, 4), reason: e.id);
         expect(e.reminders.length, e.id == 'squat' ? 4 : 3, reason: e.id);
       }

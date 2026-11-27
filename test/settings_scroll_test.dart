@@ -116,7 +116,10 @@ void main() {
     (tester) async {
       useTallViewport(tester);
       final handle = tester.ensureSemantics();
-      for (final exercise in ExerciseRepository.items) {
+      // Cadence exercises have their own layout (covered in running tests).
+      for (final exercise in ExerciseRepository.items.where(
+        (e) => !e.isCadence,
+      )) {
         final platform = FakeWorkout()
           ..saved = ExerciseSessionConfiguration(exerciseId: exercise.id);
         // A fresh key per exercise so the app reloads the saved config.

@@ -96,7 +96,7 @@ void main() {
     expect(platform.saved.breathingCueEnabled, isFalse);
   });
 
-  testWidgets('exercise dropdown is always active with the seven items', (
+  testWidgets('exercise dropdown is always active with the eight items', (
     tester,
   ) async {
     useTallViewport(tester);
@@ -108,7 +108,7 @@ void main() {
       find.byType(DropdownButton<String>),
     );
 
-    expect(dropdown().items!.length, 7);
+    expect(dropdown().items!.length, 8);
     // Always enabled — the flow is always exercise-based.
     expect(dropdown().onChanged, isNotNull);
     expect(dropdown().items!.map((i) => i.value).toList(), [
@@ -119,6 +119,7 @@ void main() {
       'legCurl',
       'bicepCurl',
       'squat',
+      'running',
     ]);
   });
 

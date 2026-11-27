@@ -3,8 +3,8 @@ import 'package:rep_breath/exercise.dart';
 
 void main() {
   group('ExerciseRepository', () {
-    test('holds exactly the 7 MVP exercises', () {
-      expect(ExerciseRepository.items.length, 7);
+    test('holds the 7 MVP exercises plus running', () {
+      expect(ExerciseRepository.items.length, 8);
       expect(ExerciseRepository.items.map((e) => e.id).toList(), [
         'chestPress',
         'latPulldown',
@@ -13,6 +13,7 @@ void main() {
         'legCurl',
         'bicepCurl',
         'squat',
+        'running',
       ]);
     });
 
@@ -43,11 +44,12 @@ void main() {
         'legCurl': const PhaseBeats(1, 2),
         'bicepCurl': const PhaseBeats(1, 2),
         'squat': const PhaseBeats(3, 1),
+        'running': const PhaseBeats(1, 1),
       });
     });
 
     test('defaultBeats is derived from the template phases', () {
-      for (final e in ExerciseRepository.items) {
+      for (final e in ExerciseRepository.items.where((e) => !e.isCadence)) {
         final pattern = e.breathingPattern;
         expect(
           e.defaultBeats,
@@ -87,7 +89,7 @@ void main() {
     test(
       'firstPhaseLabel/secondPhaseLabel equal the template displayNames',
       () {
-        for (final e in ExerciseRepository.items) {
+        for (final e in ExerciseRepository.items.where((e) => !e.isCadence)) {
           expect(
             e.firstPhaseLabel,
             e.breathingPattern.firstNonPrepPhase.displayName,

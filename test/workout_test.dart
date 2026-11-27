@@ -25,6 +25,7 @@ void main() {
         'countdownSeconds': 5,
         'reminderEnabled': false,
         'breathingCueEnabled': true,
+        'runningCadence': 170,
       });
     });
 
@@ -250,8 +251,8 @@ void main() {
     });
   });
 
-  test('exercise repository holds exactly the seven MVP exercises', () {
-    expect(ExerciseRepository.items.length, 7);
+  test('exercise repository holds the seven MVP exercises plus running', () {
+    expect(ExerciseRepository.items.length, 8);
     expect(ExerciseRepository.items.map((e) => e.name).toList(), [
       '체스트 프레스',
       '랫 풀다운',
@@ -260,6 +261,7 @@ void main() {
       '레그 컬',
       '바이셉 컬',
       '스쿼트',
+      '러닝',
     ]);
   });
 

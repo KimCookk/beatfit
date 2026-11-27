@@ -79,7 +79,24 @@ class PhaseBeats {
 /// difference.
 @immutable
 class BreathingPattern {
-  const BreathingPattern._(this.template);
+  const BreathingPattern._(this.template, {this.isCadence = false});
+
+  /// Single-phase pattern for cadence exercises (running): one silent tick per
+  /// plan loop, no rep counting. The tick interval comes from the cadence.
+  BreathingPattern.cadence({required String label})
+    : this._(<ExercisePhase>[
+        ExercisePhase(
+          id: 'active',
+          type: PhaseType.active,
+          displayName: label,
+          breathingCue: BreathingCue.none,
+          defaultBeatCount: 1,
+        ),
+      ], isCadence: true);
+
+  /// True for cadence patterns; their template has exactly one phase, so the
+  /// second-phase getters below must not be used.
+  final bool isCadence;
 
   /// Two-phase pattern: active (exhale) → returnMovement (inhale).
   BreathingPattern.standard({
@@ -191,16 +208,22 @@ class Exercise {
   /// Action-language label of the second (returnMovement) phase, read from the
   /// template.
   String get secondPhaseLabel =>
-      breathingPattern.secondNonPrepPhase.displayName;
+      isCadence ? '' : breathingPattern.secondNonPrepPhase.displayName;
+
+  /// True for cadence exercises (running): metronome ticks at a cadence, no
+  /// reps and no breathing cues.
+  bool get isCadence => breathingPattern.isCadence;
 
   /// Catalog default beats of the two adjustable phases, read from the
   /// template (single source of truth, design §1.4).
-  PhaseBeats get defaultBeats => PhaseBeats(
-    breathingPattern.firstNonPrepPhase.defaultBeatCount ?? 1,
-    breathingPattern.secondNonPrepPhase.defaultBeatCount ?? 1,
-    breathingPattern.preparationPhase?.defaultBeatCount ??
-        PhaseBeats.defaultPrep,
-  );
+  PhaseBeats get defaultBeats => isCadence
+      ? const PhaseBeats(1, 1)
+      : PhaseBeats(
+          breathingPattern.firstNonPrepPhase.defaultBeatCount ?? 1,
+          breathingPattern.secondNonPrepPhase.defaultBeatCount ?? 1,
+          breathingPattern.preparationPhase?.defaultBeatCount ??
+              PhaseBeats.defaultPrep,
+        );
 }
 
 /// The 7-exercise MVP catalog (FR-2, NFR-2). Adding an eighth is a single list
@@ -380,6 +403,11 @@ abstract final class ExerciseRepository {
         ),
       ],
     ),
+    Exercise(
+      id: 'running',
+      name: '러닝',
+      breathingPattern: BreathingPattern.cadence(label: '러닝'),
+    ),
   ];
 
   static Exercise get first => items.first;
@@ -389,6 +417,18 @@ abstract final class ExerciseRepository {
 
   static String resolveId(String? id) =>
       items.any((e) => e.id == id) ? id! : first.id;
+}
+
+/// Running cadence presets in steps per minute (both feet). The metronome ticks
+/// once per two steps (one foot), so the tick interval is `120 / cadence` s.
+abstract final class RunningCadence {
+  static const presets = [160, 165, 170, 175, 180];
+  static const defaultSpm = 170;
+  static const min = 100;
+  static const max = 220;
+
+  /// Seconds between ticks for [spm] steps/min, one tick per two steps.
+  static double tickIntervalSeconds(int spm) => 120 / spm;
 }
 
 /// User-chosen session configuration on the beat grid (design §1.3).
@@ -407,6 +447,7 @@ class ExerciseSessionConfiguration {
     int countdownSeconds = defaultCountdownSeconds,
     this.reminderEnabled = false,
     this.breathingCueEnabled = true,
+    int runningCadence = RunningCadence.defaultSpm,
   }) : exerciseId = ExerciseRepository.resolveId(exerciseId),
        beatIntervalTenths =
            (beatIntervalTenths ??
@@ -415,7 +456,11 @@ class ExerciseSessionConfiguration {
                        : 10))
                .clamp(beatIntervalMinTenths, beatIntervalMaxTenths),
        phaseBeatCounts = _sanitizeBeats(phaseBeatCounts),
-       countdownSeconds = countdownSeconds.clamp(countdownMin, countdownMax);
+       countdownSeconds = countdownSeconds.clamp(countdownMin, countdownMax),
+       runningCadence = runningCadence.clamp(
+         RunningCadence.min,
+         RunningCadence.max,
+       );
 
   final String exerciseId;
 
@@ -429,6 +474,9 @@ class ExerciseSessionConfiguration {
   final int countdownSeconds;
   final bool reminderEnabled;
   final bool breathingCueEnabled;
+
+  /// Running cadence in steps per minute, 100..220 (presets 160..180).
+  final int runningCadence;
 
   static const beatIntervalMinTenths = 5;
   static const beatIntervalMaxTenths = 20;
@@ -508,6 +556,8 @@ class ExerciseSessionConfiguration {
           _intOrNull(values['countdownSeconds']) ?? defaultCountdownSeconds,
       reminderEnabled: reminder is bool ? reminder : false,
       breathingCueEnabled: cue is bool ? cue : true,
+      runningCadence:
+          _intOrNull(values['runningCadence']) ?? RunningCadence.defaultSpm,
     );
   }
 
@@ -521,6 +571,7 @@ class ExerciseSessionConfiguration {
     'countdownSeconds': countdownSeconds,
     'reminderEnabled': reminderEnabled,
     'breathingCueEnabled': breathingCueEnabled,
+    'runningCadence': runningCadence,
   };
 
   ExerciseSessionConfiguration copyWith({
@@ -529,6 +580,7 @@ class ExerciseSessionConfiguration {
     int? countdownSeconds,
     bool? reminderEnabled,
     bool? breathingCueEnabled,
+    int? runningCadence,
   }) => ExerciseSessionConfiguration(
     exerciseId: exerciseId ?? this.exerciseId,
     beatIntervalTenths: beatIntervalTenths ?? this.beatIntervalTenths,
@@ -536,6 +588,7 @@ class ExerciseSessionConfiguration {
     countdownSeconds: countdownSeconds ?? this.countdownSeconds,
     reminderEnabled: reminderEnabled ?? this.reminderEnabled,
     breathingCueEnabled: breathingCueEnabled ?? this.breathingCueEnabled,
+    runningCadence: runningCadence ?? this.runningCadence,
   );
 
   /// Sets the beat counts of the CURRENTLY SELECTED exercise only.
@@ -559,6 +612,7 @@ class ExerciseSessionConfiguration {
       countdownSeconds: countdownSeconds,
       reminderEnabled: reminderEnabled,
       breathingCueEnabled: breathingCueEnabled,
+      runningCadence: runningCadence,
     );
   }
 }
