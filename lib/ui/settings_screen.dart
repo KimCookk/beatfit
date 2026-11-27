@@ -159,74 +159,86 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                         ),
                       ),
                       const SizedBox(height: 30),
-                      const _SectionHeader('운동 리듬'),
-                      _StepperSetting(
-                        label: '리듬 간격',
-                        hint: '비율 1에 해당하는 시간',
-                        value: widget.config.beatIntervalTenths,
-                        min: ExerciseSessionConfiguration.beatIntervalMinTenths,
-                        max: ExerciseSessionConfiguration.beatIntervalMaxTenths,
-                        enabled: !widget.busy,
-                        format: (t) => '${(t / 10).toStringAsFixed(1)}초',
-                        onChange: (v) => widget.onChange(
-                          widget.config.copyWith(beatIntervalTenths: v),
-                        ),
-                      ),
-                      const SizedBox(height: 30),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          const Expanded(child: _SectionHeader('동작 비율')),
-                          _RatioSummary(
-                            exercise: exercise,
-                            config: widget.config,
+                      if (exercise.isCadence)
+                        _CadenceSetting(
+                          cadence: widget.config.runningCadence,
+                          enabled: !widget.busy,
+                          onChange: (v) => widget.onChange(
+                            widget.config.copyWith(runningCadence: v),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        '동작 사이의 시간 비율을 정해요',
-                        style: TextStyle(fontSize: 11, color: RepTheme.muted),
-                      ),
-                      if (exercise.breathingPattern.preparationPhase
-                          case final prep?)
+                        )
+                      else ...[
+                        const _SectionHeader('운동 리듬'),
                         _StepperSetting(
-                          label: prep.displayName,
-                          tooltip: '${prep.displayName} 비율',
-                          value: widget.config.prepPhaseBeatCount,
+                          label: '리듬 간격',
+                          hint: '비율 1에 해당하는 시간',
+                          value: widget.config.beatIntervalTenths,
+                          min: ExerciseSessionConfiguration
+                              .beatIntervalMinTenths,
+                          max: ExerciseSessionConfiguration
+                              .beatIntervalMaxTenths,
+                          enabled: !widget.busy,
+                          format: (t) => '${(t / 10).toStringAsFixed(1)}초',
+                          onChange: (v) => widget.onChange(
+                            widget.config.copyWith(beatIntervalTenths: v),
+                          ),
+                        ),
+                        const SizedBox(height: 30),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            const Expanded(child: _SectionHeader('동작 비율')),
+                            _RatioSummary(
+                              exercise: exercise,
+                              config: widget.config,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          '동작 사이의 시간 비율을 정해요',
+                          style: TextStyle(fontSize: 11, color: RepTheme.muted),
+                        ),
+                        if (exercise.breathingPattern.preparationPhase
+                            case final prep?)
+                          _StepperSetting(
+                            label: prep.displayName,
+                            tooltip: '${prep.displayName} 비율',
+                            value: widget.config.prepPhaseBeatCount,
+                            min: ExerciseSessionConfiguration.beatCountMin,
+                            max: ExerciseSessionConfiguration.beatCountMax,
+                            enabled: !widget.busy,
+                            format: (n) => '$n',
+                            onChange: (v) => widget.onChange(
+                              widget.config.withPhaseBeats(prep: v),
+                            ),
+                          ),
+                        _StepperSetting(
+                          label: exercise.firstPhaseLabel,
+                          tooltip: '${exercise.firstPhaseLabel} 비율',
+                          value: widget.config.firstPhaseBeatCount,
                           min: ExerciseSessionConfiguration.beatCountMin,
                           max: ExerciseSessionConfiguration.beatCountMax,
                           enabled: !widget.busy,
                           format: (n) => '$n',
                           onChange: (v) => widget.onChange(
-                            widget.config.withPhaseBeats(prep: v),
+                            widget.config.withPhaseBeats(first: v),
                           ),
                         ),
-                      _StepperSetting(
-                        label: exercise.firstPhaseLabel,
-                        tooltip: '${exercise.firstPhaseLabel} 비율',
-                        value: widget.config.firstPhaseBeatCount,
-                        min: ExerciseSessionConfiguration.beatCountMin,
-                        max: ExerciseSessionConfiguration.beatCountMax,
-                        enabled: !widget.busy,
-                        format: (n) => '$n',
-                        onChange: (v) => widget.onChange(
-                          widget.config.withPhaseBeats(first: v),
+                        _StepperSetting(
+                          label: exercise.secondPhaseLabel,
+                          tooltip: '${exercise.secondPhaseLabel} 비율',
+                          value: widget.config.secondPhaseBeatCount,
+                          min: ExerciseSessionConfiguration.beatCountMin,
+                          max: ExerciseSessionConfiguration.beatCountMax,
+                          enabled: !widget.busy,
+                          format: (n) => '$n',
+                          onChange: (v) => widget.onChange(
+                            widget.config.withPhaseBeats(second: v),
+                          ),
                         ),
-                      ),
-                      _StepperSetting(
-                        label: exercise.secondPhaseLabel,
-                        tooltip: '${exercise.secondPhaseLabel} 비율',
-                        value: widget.config.secondPhaseBeatCount,
-                        min: ExerciseSessionConfiguration.beatCountMin,
-                        max: ExerciseSessionConfiguration.beatCountMax,
-                        enabled: !widget.busy,
-                        format: (n) => '$n',
-                        onChange: (v) => widget.onChange(
-                          widget.config.withPhaseBeats(second: v),
-                        ),
-                      ),
+                      ],
                       _StepperSetting(
                         label: '시작 카운트다운',
                         hint: '운동 전에 숫자를 세어 드려요',
@@ -239,47 +251,49 @@ class _RepSettingsScreenState extends State<RepSettingsScreen> {
                           widget.config.copyWith(countdownSeconds: v),
                         ),
                       ),
-                      const SizedBox(height: 30),
-                      _ToggleSetting(
-                        label: '리마인더',
-                        helper: '세트를 시작하기 전에 자세 안내를 들려드려요.',
-                        value: widget.config.reminderEnabled,
-                        enabled: !widget.busy,
-                        onChanged: (v) => widget.onChange(
-                          widget.config.copyWith(reminderEnabled: v),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _ToggleSetting(
-                        label: '호흡 안내',
-                        helper: '동작이 바뀔 때 들이마시고 내쉬는 타이밍을 알려드려요.',
-                        value: widget.config.breathingCueEnabled,
-                        enabled: !widget.busy,
-                        onChanged: (v) => widget.onChange(
-                          widget.config.copyWith(breathingCueEnabled: v),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.center,
-                        child: TextButton.icon(
-                          onPressed: widget.busy ? null : widget.onPreview,
-                          icon: Icon(
-                            widget.preview
-                                ? Icons.stop_rounded
-                                : Icons.volume_up_outlined,
-                            size: 17,
-                          ),
-                          label: Text(
-                            widget.preview ? '미리 듣기 정지' : '한 번 미리 듣기',
-                          ),
-                          style: TextButton.styleFrom(
-                            foregroundColor: RepTheme.muted,
-                            minimumSize: const Size(44, 44),
-                            textStyle: const TextStyle(fontSize: 12),
+                      if (!exercise.isCadence) ...[
+                        const SizedBox(height: 30),
+                        _ToggleSetting(
+                          label: '리마인더',
+                          helper: '세트를 시작하기 전에 자세 안내를 들려드려요.',
+                          value: widget.config.reminderEnabled,
+                          enabled: !widget.busy,
+                          onChanged: (v) => widget.onChange(
+                            widget.config.copyWith(reminderEnabled: v),
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 12),
+                        _ToggleSetting(
+                          label: '호흡 안내',
+                          helper: '동작이 바뀔 때 들이마시고 내쉬는 타이밍을 알려드려요.',
+                          value: widget.config.breathingCueEnabled,
+                          enabled: !widget.busy,
+                          onChanged: (v) => widget.onChange(
+                            widget.config.copyWith(breathingCueEnabled: v),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: Alignment.center,
+                          child: TextButton.icon(
+                            onPressed: widget.busy ? null : widget.onPreview,
+                            icon: Icon(
+                              widget.preview
+                                  ? Icons.stop_rounded
+                                  : Icons.volume_up_outlined,
+                              size: 17,
+                            ),
+                            label: Text(
+                              widget.preview ? '미리 듣기 정지' : '한 번 미리 듣기',
+                            ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: RepTheme.muted,
+                              minimumSize: const Size(44, 44),
+                              textStyle: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ],
                       if (widget.error != null) ...[
                         const SizedBox(height: 12),
                         Semantics(
@@ -750,4 +764,54 @@ class _WheelSheetState extends State<_WheelSheet> {
       ),
     ),
   );
+}
+
+/// Running cadence picker: five preset chips (steps/min, both feet) and the
+/// resulting tick interval. The metronome ticks once per two steps.
+class _CadenceSetting extends StatelessWidget {
+  const _CadenceSetting({
+    required this.cadence,
+    required this.enabled,
+    required this.onChange,
+  });
+
+  final int cadence;
+  final bool enabled;
+  final ValueChanged<int> onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final interval = RunningCadence.tickIntervalSeconds(cadence);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeader('케이던스'),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final spm in RunningCadence.presets)
+              Semantics(
+                label: '케이던스 $spm 걸음/분',
+                selected: spm == cadence,
+                excludeSemantics: true,
+                child: ChoiceChip(
+                  label: Text('$spm'),
+                  selected: spm == cadence,
+                  showCheckmark: false,
+                  onSelected: enabled ? (_) => onChange(spm) : null,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          '걸음/분 · 한 발 기준 ${interval.toStringAsFixed(2)}초마다 박자가 울려요',
+          style: const TextStyle(fontSize: 11, color: RepTheme.muted),
+        ),
+        const SizedBox(height: 30),
+      ],
+    );
+  }
 }
