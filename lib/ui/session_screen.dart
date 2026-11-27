@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../exercise.dart';
+import '../running_stopwatch.dart';
 import '../session_plan.dart';
 import 'rep_theme.dart';
 
@@ -13,6 +14,8 @@ class RepSessionScreen extends StatelessWidget {
     required this.onPauseOrResume,
     required this.onStop,
     this.exerciseName,
+    this.cadenceSpm,
+    this.elapsed,
     super.key,
   });
 
@@ -22,6 +25,10 @@ class RepSessionScreen extends StatelessWidget {
   final VoidCallback onStop;
   // Selected exercise's display name, used by the reminder phase label.
   final String? exerciseName;
+  // Running (cadence) mode: when set, the phase view shows [elapsed] as a
+  // stopwatch and the cadence instead of the rep count and progress ring.
+  final int? cadenceSpm;
+  final Duration? elapsed;
 
   SessionState get _state => snapshot.state;
   bool get _paused => _state == SessionState.paused;
@@ -250,6 +257,9 @@ class RepSessionScreen extends StatelessWidget {
         helper: '초 후 시작',
       );
     }
+    if (cadenceSpm != null && (_paused || _phaseStates.contains(_state))) {
+      return _runningView(width);
+    }
     if (_paused) {
       return _PhaseLayout(
         width: width,
@@ -295,6 +305,22 @@ class RepSessionScreen extends StatelessWidget {
       ringPhaseKey: _ringKey,
       ringDuration: _ringDuration,
       ringInitialProgress: _ringInitialProgress,
+    );
+  }
+
+  /// Running layout: stopwatch as the big number, cadence as the helper line.
+  /// No rep count, beat indicator or progress ring.
+  Widget _runningView(double width) {
+    final time = RunningStopwatch.format(elapsed ?? Duration.zero);
+    return _PhaseLayout(
+      width: width,
+      dotAsset: 'assets/design/${_assetState}_dot.png',
+      label: _paused ? '러닝 멈춤' : '러닝',
+      labelColor: RepTheme.foreground,
+      value: time,
+      semanticsLabel: '경과 시간 $time',
+      unit: '',
+      helper: '$cadenceSpm 걸음/분',
     );
   }
 

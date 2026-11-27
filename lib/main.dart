@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'exercise.dart';
+import 'running_stopwatch.dart';
 import 'session_plan.dart';
 import 'ui/rep_theme.dart';
 import 'ui/settings_screen.dart';
@@ -57,6 +58,8 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
   bool _workout = false;
   String? _error;
   SessionState _lastState = SessionState.idle;
+  final _stopwatch = RunningStopwatch();
+  Timer? _stopwatchTicker;
 
   @override
   void initState() {
@@ -68,6 +71,7 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _stopwatchTicker?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.platform.snapshot.removeListener(_onSnapshot);
     super.dispose();
@@ -97,6 +101,7 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
       _error = null;
     }
     _lastState = snapshot.state;
+    _stopwatch.onState(snapshot.state);
     setState(() {
       switch (snapshot.state) {
         case SessionState.idle:
@@ -117,6 +122,21 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
           }
       }
     });
+  }
+
+  bool get _isRunning => ExerciseRepository.byId(_config.exerciseId).isCadence;
+
+  /// Repaints the running stopwatch while a running session is on screen.
+  void _syncStopwatchTicker() {
+    final needed = _workout && _isRunning;
+    if (needed && _stopwatchTicker == null) {
+      _stopwatchTicker = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!needed) {
+      _stopwatchTicker?.cancel();
+      _stopwatchTicker = null;
+    }
   }
 
   Future<void> _load() async {
@@ -161,6 +181,7 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
   Future<void> _start({bool preview = false}) => _perform(() async {
     // Stop any running preview before replacing its audio or editing settings.
     await widget.platform.stop();
+    _stopwatch.reset();
     await widget.platform.saveSettings(_config);
     if (mounted) setState(() => _workout = !preview);
     final exercise = ExerciseRepository.byId(_config.exerciseId);
@@ -194,6 +215,7 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final snapshot = _snapshot;
+    _syncStopwatchTicker();
     return PopScope(
       canPop: !_workout && !snapshot.isPreview,
       onPopInvokedWithResult: (didPop, result) {
@@ -232,6 +254,8 @@ class _WorkoutHomeState extends State<WorkoutHome> with WidgetsBindingObserver {
     snapshot: snapshot,
     busy: _busy,
     exerciseName: ExerciseRepository.byId(_config.exerciseId).name,
+    cadenceSpm: _isRunning ? _config.runningCadence : null,
+    elapsed: _isRunning ? _stopwatch.elapsed : null,
     onPauseOrResume: () => _perform(
       snapshot.state == SessionState.paused
           ? widget.platform.resume
