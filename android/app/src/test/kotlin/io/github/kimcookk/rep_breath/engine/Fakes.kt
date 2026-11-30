@@ -46,3 +46,47 @@ class FakeScheduler(private val clock: FakeClock) : Scheduler {
     /** Fire due tasks at the current time without advancing. */
     fun runDue() = advanceNs(0)
 }
+
+class FakeTickPlayer(private val clock: Clock) : TickPlayer {
+    /** Every call the engine made, including empty sources (a real player no-ops on those). */
+    val calls = mutableListOf<Pair<Long, String>>()
+
+    /** Only the ticks a real player would actually sound. */
+    val played: List<Pair<Long, String>> get() = calls.filter { it.second.isNotEmpty() }
+    var stopCount = 0
+    override fun tick(source: String) { calls.add(clock.nowNs() to source) }
+    override fun stopAll() { stopCount++ }
+}
+
+class FakeCuePlayer(private val clock: Clock) : CuePlayer {
+    val fired = mutableListOf<Pair<Long, BreathingCue>>()
+    var stopCount = 0
+    override fun fire(cue: BreathingCue) { fired.add(clock.nowNs() to cue) }
+    override fun stopAll() { stopCount++ }
+}
+
+/**
+ * Fake voice. [flushClearsTracking] = false simulates a late TTS callback racing a flush: the speaker keeps
+ * its callbacks after stop, so only the engine's own ticket guard can reject them.
+ */
+class FakeVoice(var hasVoice: Boolean = true, private val flushClearsTracking: Boolean = true) : Voice {
+    val output = FakeSpeechOutput()
+    override val reminder = ReminderSpeaker(output)
+    override val hasKoreanVoice: Boolean get() = hasVoice
+    val countdown = mutableListOf<Int>()
+    val reps = mutableListOf<Int>()
+    var stopSpeakingCount = 0
+    override fun speakCountdownNumber(n: Int) { countdown.add(n) }
+    override fun speakRepCount(count: Int) { reps.add(count) }
+    override fun stopSpeaking() {
+        stopSpeakingCount++
+        if (flushClearsTracking) reminder.stop()
+    }
+}
+
+class RecordingEmitter : Emitter {
+    val snapshots = mutableListOf<Map<String, Any?>>()
+    override fun emit(snapshot: Map<String, Any?>) { snapshots.add(snapshot) }
+    val states: List<String> get() = snapshots.map { it["state"] as String }
+    val last: Map<String, Any?> get() = snapshots.last()
+}
