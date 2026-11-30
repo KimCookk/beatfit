@@ -57,7 +57,7 @@ object EngineHost {
 
     @Volatile var snapshotListener: ((Map<String, Any?>) -> Unit)? = null
 
-    private class Session(val id: Long, val sounds: SoundBank, val engine: WorkoutEngine) {
+    private class Session(val id: Long, val sounds: SoundBank, val engine: WorkoutEngine, val focus: FocusController) {
         var released = false
     }
 
@@ -130,8 +130,11 @@ object EngineHost {
         val c = clock ?: return
         val sounds = SoundBank(appContext)
         val engine = WorkoutEngine(c, c, LoggingTickPlayer(sounds, c), sounds, v, emitter)
-        val s = Session(++sessionSeq, sounds, engine)
+        val id = ++sessionSeq
+        val focus = FocusController(appContext, handler) { if (session?.id == id) engine.pause() }
+        val s = Session(id, sounds, engine, focus)
         session = s
+        focus.start()
         v.sessionActive = true
         RepLog.d("session begin id=${s.id} ttsReady=${v.ready} koKR=${v.hasKoreanVoice}")
         engine.start(arguments)
@@ -139,7 +142,9 @@ object EngineHost {
 
     fun pause() = post { session?.engine?.pause() }
 
-    fun resume() = post { session?.engine?.resume() }
+    fun resume() = post {
+        session?.let { it.focus.beforeResume(); it.engine.resume() }
+    }
 
     fun stop() {
         synchronized(this) { beginToken += 1 } // cancels a start that is still waiting for TTS
@@ -165,6 +170,7 @@ object EngineHost {
         if (s.released) return
         s.released = true
         s.sounds.release()
+        s.focus.release()
         if (session === s) {
             session = null
             voice?.sessionActive = false
