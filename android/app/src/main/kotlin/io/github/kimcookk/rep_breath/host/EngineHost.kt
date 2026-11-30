@@ -1,0 +1,152 @@
+package io.github.kimcookk.rep_breath.host
+
+import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import io.flutter.plugin.common.EventChannel
+import io.github.kimcookk.rep_breath.SharedPreferencesStorage
+import io.github.kimcookk.rep_breath.engine.Emitter
+import io.github.kimcookk.rep_breath.engine.SettingsStore
+import io.github.kimcookk.rep_breath.engine.WorkoutEngine
+
+/**
+ * Process-singleton owner of the engine. A dedicated HandlerThread owns ALL engine state and timers; callers
+ * (MethodChannel handlers, service, MediaSession, notification actions) post and return. Snapshots go to the
+ * Flutter sink on the main thread only. A recreated Activity just re-attaches a sink.
+ */
+object EngineHost {
+    private const val TTS_INIT_WAIT_MS = 5_000L
+    private const val TTS_POLL_MS = 50L
+
+    private lateinit var appContext: Context
+    private lateinit var thread: HandlerThread
+    lateinit var handler: Handler
+        private set
+    private val main = Handler(Looper.getMainLooper())
+    lateinit var settings: SettingsStore
+        private set
+
+    // Engine-thread state.
+    private var clock: HostClock? = null
+    private var voice: VoiceGuide? = null
+    private var session: Session? = null
+    @Volatile private var beginToken = 0L
+
+    // Main-thread state.
+    private var sink: EventChannel.EventSink? = null
+
+    @Volatile private var lastSnapshot: Map<String, Any?> = Snapshots.idle
+
+    /** Called on the engine thread for every snapshot, before it is forwarded to Flutter (service hook). */
+    @Volatile var snapshotListener: ((Map<String, Any?>) -> Unit)? = null
+
+    private class Session(val id: Long, val sounds: SoundBank, val engine: WorkoutEngine) {
+        var released = false
+    }
+
+    private var sessionSeq = 0L
+
+    @Synchronized
+    fun attach(context: Context) {
+        if (::appContext.isInitialized) return
+        appContext = context.applicationContext
+        settings = SettingsStore(SharedPreferencesStorage(appContext))
+        thread = HandlerThread("rep_breath.engine").also { it.start() }
+        handler = Handler(thread.looper)
+        clock = HostClock(handler)
+        handler.post {
+            voice = VoiceGuide(appContext, handler) { message -> session?.engine?.fail(message) }.also { it.ensureCreated() }
+        }
+        RepLog.d("host attached; engine thread=${thread.name}")
+    }
+
+    // MARK: Event sink (main thread)
+
+    fun attachSink(s: EventChannel.EventSink) {
+        sink = s
+        s.success(HashMap(lastSnapshot)) // re-emit the current snapshot to the new listener
+    }
+
+    fun detachSink(s: EventChannel.EventSink?) {
+        if (s == null || sink === s) sink = null
+    }
+
+    private val emitter = object : Emitter {
+      override fun emit(snapshot: Map<String, Any?>) {
+        val copy = HashMap(snapshot)
+        lastSnapshot = copy
+        val st = Snapshots.state(copy)
+        RepLog.d("snapshot state=$st phase=${copy["currentPhaseLabel"]} beat=${copy["currentBeat"]}/${copy["beatTotal"]} rep=${copy["repCount"]}")
+        snapshotListener?.invoke(copy)
+        main.post { sink?.success(HashMap(copy)) }
+        if (Snapshots.isTerminal(st)) {
+            val s = session
+            if (s != null) handler.post { releaseSession(s) }
+        }
+      }
+    }
+
+    // MARK: Control (any thread; returns immediately)
+
+    fun begin(arguments: Map<String, Any?>) {
+        val token = beginTokenAtomic()
+        handler.post { beginOnEngine(arguments, token, System.nanoTime() / 1_000_000 + TTS_INIT_WAIT_MS) }
+    }
+
+    @Synchronized private fun beginTokenAtomic(): Long { beginToken += 1; return beginToken }
+
+    private fun beginOnEngine(arguments: Map<String, Any?>, token: Long, deadlineMs: Long) {
+        if (token != beginToken) return // superseded by a stop/another start
+        val v = voice ?: return
+        v.ensureCreated()
+        if (!v.ready && System.nanoTime() / 1_000_000 < deadlineMs) {
+            handler.postDelayed({ beginOnEngine(arguments, token, deadlineMs) }, TTS_POLL_MS)
+            return
+        }
+        session?.let { old -> old.engine.stop(); releaseSession(old) }
+        val c = clock ?: return
+        val sounds = SoundBank(appContext)
+        val engine = WorkoutEngine(c, c, LoggingTickPlayer(sounds, c), sounds, v, emitter)
+        val s = Session(++sessionSeq, sounds, engine)
+        session = s
+        v.sessionActive = true
+        RepLog.d("session begin id=${s.id} ttsReady=${v.ready} koKR=${v.hasKoreanVoice}")
+        engine.start(arguments)
+    }
+
+    fun pause() = post { session?.engine?.pause() }
+
+    fun resume() = post { session?.engine?.resume() }
+
+    fun stop() {
+        synchronized(this) { beginToken += 1 } // cancels a start that is still waiting for TTS
+        post {
+            val s = session
+            if (s != null) s.engine.stop() else emitter.emit(Snapshots.stoppedMap())
+        }
+    }
+
+    fun requestSnapshot() = post {
+        val s = session
+        if (s != null) s.engine.emitCurrentSnapshot() else emitter.emit(lastSnapshot)
+    }
+
+    private fun post(block: () -> Unit) {
+        if (!::handler.isInitialized) return
+        handler.post(block)
+    }
+
+    // MARK: Teardown (engine thread)
+
+    private fun releaseSession(s: Session) {
+        if (s.released) return
+        s.released = true
+        s.sounds.release()
+        if (session === s) {
+            session = null
+            voice?.sessionActive = false
+        }
+        RepLog.d("session released id=${s.id}")
+    }
+}

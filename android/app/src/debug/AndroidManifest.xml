@@ -4,4 +4,8 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <application>
+        <!-- Debug-only control hook for adb-driven device tests; never in profile/release. -->
+        <receiver android:name="io.github.kimcookk.rep_breath.DebugControlReceiver" android:exported="true"/>
+    </application>
 </manifest>
