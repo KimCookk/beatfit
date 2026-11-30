@@ -770,3 +770,213 @@ final class BreathingCueDecisionTests: XCTestCase {
     }
   }
 }
+
+// MARK: - Shared vectors (test/vectors/engine_vectors.json)
+
+/// Runs the cross-platform vector file shared with Kotlin JUnit and Dart. The file is read by a
+/// path relative to this source file, so no Xcode resource change is needed. Vector-driven only.
+/// The sinoKorean/ordinal groups are not consumed here: VoiceGuide is private to AppDelegate.swift
+/// and iOS runtime code stays unchanged.
+final class SharedVectorTests: XCTestCase {
+  private struct Case {
+    let name: String
+    let input: [String: Any]
+    let expected: Any
+  }
+
+  private static func loadVectors() throws -> [String: Any] {
+    let url = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("test/vectors/engine_vectors.json")
+    let data = try Data(contentsOf: url)
+    return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  }
+
+  private func cases(_ group: String) throws -> [Case] {
+    let root = try SharedVectorTests.loadVectors()
+    let list = try XCTUnwrap(root[group] as? [[String: Any]], "missing group \(group)")
+    XCTAssertFalse(list.isEmpty, group)
+    return list.map {
+      Case(name: $0["name"] as! String, input: $0["input"] as? [String: Any] ?? [:],
+           expected: $0["expected"] as Any)
+    }
+  }
+
+  private func u64(_ v: Any?) -> UInt64 { (v as! NSNumber).uint64Value }
+  private func int(_ v: Any?) -> Int { (v as! NSNumber).intValue }
+
+  /// Round-trips through JSONSerialization so both sides carry the same representation.
+  private func jsonified(_ value: Any) throws -> Any {
+    let data = try JSONSerialization.data(withJSONObject: ["v": value])
+    return try XCTUnwrap((JSONSerialization.jsonObject(with: data) as? [String: Any])?["v"])
+  }
+
+  private func assertSame(_ name: String, _ expected: Any, _ actual: Any, path: String = "$",
+                          file: StaticString = #filePath, line: UInt = #line) {
+    switch (expected, actual) {
+    case let (e as [String: Any], a as [String: Any]):
+      XCTAssertEqual(Set(e.keys), Set(a.keys), "\(name) \(path) keys", file: file, line: line)
+      for (k, v) in e { if let av = a[k] { assertSame(name, v, av, path: "\(path).\(k)", file: file, line: line) } }
+    case let (e as [Any], a as [Any]):
+      XCTAssertEqual(e.count, a.count, "\(name) \(path) count", file: file, line: line)
+      for (i, v) in e.enumerated() where i < a.count {
+        assertSame(name, v, a[i], path: "\(path)[\(i)]", file: file, line: line)
+      }
+    case let (e as NSNumber, a as NSNumber):
+      let eb = CFGetTypeID(e) == CFBooleanGetTypeID(), ab = CFGetTypeID(a) == CFBooleanGetTypeID()
+      XCTAssertEqual(eb, ab, "\(name) \(path) bool-ness", file: file, line: line)
+      XCTAssertEqual(e.doubleValue, a.doubleValue, accuracy: 1e-9, "\(name) \(path)", file: file, line: line)
+    case let (e as String, a as String):
+      XCTAssertEqual(e, a, "\(name) \(path)", file: file, line: line)
+    case (is NSNull, is NSNull):
+      break
+    default:
+      XCTFail("\(name) \(path): expected \(expected) but was \(actual)", file: file, line: line)
+    }
+  }
+
+  func testStartSequence() throws {
+    for c in try cases("startSequence") {
+      let stages = SessionTimeline.startSequence(
+        reminderPresent: c.input["reminderPresent"] as! Bool, countdownSeconds: int(c.input["countdownSeconds"]),
+        transitionMs: int(c.input["transitionMs"]), isPreview: c.input["isPreview"] as! Bool)
+      let actual: [[String: Any]] = stages.map {
+        switch $0 {
+        case .reminder: return ["kind": "reminder"]
+        case .transition(let type, let ms):
+          return ["kind": "transition", "type": type.rawValue, "durationMs": ms]
+        case .countdown(let seconds): return ["kind": "countdown", "seconds": seconds]
+        }
+      }
+      assertSame(c.name, c.expected, try jsonified(actual))
+    }
+  }
+
+  func testPhaseDurationMs() throws {
+    for c in try cases("phaseDurationMs") {
+      XCTAssertEqual(SessionTimeline.phaseDurationMs(beatIntervalMs: int(c.input["beatIntervalMs"]),
+                                                     beatCount: int(c.input["beatCount"])),
+                     int(c.expected), c.name)
+    }
+  }
+
+  func testBeatDeadlines() throws {
+    for c in try cases("beatDeadlines") {
+      let actual = SessionTimeline.beatDeadlines(startNs: u64(c.input["startNs"]),
+                                                 intervalNs: u64(c.input["intervalNs"]),
+                                                 beats: int(c.input["beats"]))
+      assertSame(c.name, c.expected, try jsonified(actual))
+    }
+  }
+
+  func testDue() throws {
+    for c in try cases("due") {
+      let s = c.input["segment"] as! [String: Any]
+      let k = c.input["cursor"] as! [String: Any]
+      let segment = Segment(token: u64(s["token"]), startNs: u64(s["startNs"]),
+                            intervalNs: u64(s["intervalNs"]), beats: int(s["beats"]), endNs: u64(s["endNs"]))
+      let r = SessionTimeline.due(nowNs: u64(c.input["nowNs"]), segment: segment,
+                                  currentToken: u64(c.input["currentToken"]),
+                                  cursor: ClockCursor(lastBeatFired: int(k["lastBeatFired"]),
+                                                      lastHeartbeatNs: u64(k["lastHeartbeatNs"])))
+      let event: [String: Any]
+      switch r.event {
+      case .none: event = ["kind": "none"]
+      case .beat(let i): event = ["kind": "beat", "index": i]
+      case .segmentEnd(let end): event = ["kind": "segmentEnd", "scheduledEndNs": end]
+      case .heartbeat: event = ["kind": "heartbeat"]
+      }
+      let actual: [String: Any] = [
+        "event": event,
+        "cursor": ["lastBeatFired": r.cursor.lastBeatFired, "lastHeartbeatNs": r.cursor.lastHeartbeatNs],
+        "nextDeadlineNs": r.nextDeadlineNs.map { $0 as Any } ?? NSNull(),
+      ]
+      assertSame(c.name, c.expected, try jsonified(actual))
+    }
+  }
+
+  func testNextAnchor() throws {
+    for c in try cases("nextAnchor") {
+      let a = SessionTimeline.nextAnchor(scheduledEndNs: u64(c.input["scheduledEndNs"]),
+                                         nowNs: u64(c.input["nowNs"]))
+      assertSame(c.name, c.expected, try jsonified(["anchorNs": a.anchorNs, "reanchored": a.reanchored]))
+    }
+  }
+
+  func testBeatIndex() throws {
+    for c in try cases("beatIndex") {
+      XCTAssertEqual(SessionTimeline.beatIndex(elapsedNs: u64(c.input["elapsedNs"]),
+                                               intervalNs: u64(c.input["intervalNs"]),
+                                               beats: int(c.input["beats"])), int(c.expected), c.name)
+    }
+  }
+
+  func testBreathingCueShouldFire() throws {
+    for c in try cases("breathingCueShouldFire") {
+      let cue = BreathingCue(rawValue: c.input["cue"] as! String)!
+      XCTAssertEqual(SessionTimeline.breathingCueShouldFire(
+        enabled: c.input["enabled"] as! Bool, cue: cue, beatIndex: int(c.input["beatIndex"])),
+        c.expected as! Bool, c.name)
+    }
+  }
+
+  func testAcceptsReminderCallback() throws {
+    func ticket(_ v: Any?) -> StageTicket {
+      let m = v as! [String: Any]
+      return StageTicket(generation: u64(m["generation"]), segment: u64(m["segment"]))
+    }
+    for c in try cases("acceptsReminderCallback") {
+      XCTAssertEqual(SessionTimeline.acceptsReminderCallback(
+        ticket(c.input["ticket"]), current: ticket(c.input["current"]),
+        inReminder: c.input["inReminder"] as! Bool), c.expected as! Bool, c.name)
+    }
+  }
+
+  func testReminderStalled() throws {
+    for c in try cases("reminderStalled") {
+      XCTAssertEqual(SessionTimeline.reminderStalled(lastActivityNs: u64(c.input["lastActivityNs"]),
+                                                     nowNs: u64(c.input["nowNs"])),
+                     c.expected as! Bool, c.name)
+    }
+  }
+
+  func testConstants() throws {
+    let k = try XCTUnwrap(try SharedVectorTests.loadVectors()["constants"] as? [String: Any])
+    XCTAssertEqual(SessionTimeline.heartbeatNs, u64(k["heartbeatNs"]))
+    XCTAssertEqual(SessionTimeline.reanchorThresholdNs, u64(k["reanchorThresholdNs"]))
+    XCTAssertEqual(SessionTimeline.reminderMaxMessages, int(k["reminderMaxMessages"]))
+    XCTAssertEqual(SessionTimeline.reminderMaxMessageChars, int(k["reminderMaxMessageChars"]))
+    XCTAssertEqual(SessionTimeline.reminderStallTimeoutNs, u64(k["reminderStallTimeoutNs"]))
+    XCTAssertEqual(SessionTimeline.reminderCeilingMs, int(k["reminderCeilingMs"]))
+    XCTAssertEqual(SessionTimeline.reminderCueGapSeconds, (k["reminderCueGapSeconds"] as! NSNumber).doubleValue)
+  }
+
+  func testValidatePlan() throws {
+    for c in try cases("validatePlan") {
+      let actual: [String: Any]
+      switch SessionTimeline.validatePlan(c.input) {
+      case .success(let p):
+        actual = ["ok": [
+          "beatIntervalMs": p.beatIntervalMs, "countdownSeconds": p.countdownSeconds,
+          "transitionMs": p.transitionMs, "breathingCueEnabled": p.breathingCueEnabled,
+          "reminderEnabled": p.reminderEnabled, "reminderMessages": p.reminderMessages,
+          "isPreview": p.isPreview,
+          "phases": p.phases.map { [
+            "id": $0.id, "type": $0.type.rawValue, "displayName": $0.displayName, "beatCount": $0.beatCount,
+            "breathingCue": $0.breathingCue.rawValue, "metronomeTickSource": $0.metronomeTickSource,
+            "completesRep": $0.completesRep,
+          ] as [String: Any] },
+        ] as [String: Any]]
+      case .failure(.missing(let k)): actual = ["rejected": "missing \(k)"]
+      case .failure(.invalid(let k)): actual = ["rejected": "invalid \(k)"]
+      }
+      assertSame(c.name, c.expected, try jsonified(actual))
+    }
+  }
+
+  func testValidatedSettings() throws {
+    for c in try cases("validatedSettings") {
+      assertSame(c.name, c.expected, try jsonified(SessionTimeline.validatedSettings(c.input)))
+    }
+  }
+}
