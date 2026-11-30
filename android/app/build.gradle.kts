@@ -37,7 +37,15 @@ android {
             }
         }
     }
+    buildFeatures {
+        buildConfig = true
+    }
     buildTypes {
+        // Engine logging (tag RepEngine) is on for debug and profile builds (profile is used for
+        // timing runs) and off for release.
+        configureEach {
+            buildConfigField("boolean", "ENGINE_LOG", if (name == "release") "false" else "true")
+        }
         release {
             if (!signingPath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("distribution")
