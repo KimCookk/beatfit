@@ -39,6 +39,22 @@ object EngineHost {
     @Volatile private var lastSnapshot: Map<String, Any?> = Snapshots.idle
 
     /** Called on the engine thread for every snapshot, before it is forwarded to Flutter (service hook). */
+    /** Plan handed from the start tap to the service; consumed once by [takePendingPlan]. */
+    @Volatile private var pendingPlan: Map<String, Any?>? = null
+
+    fun setPendingPlan(plan: Map<String, Any?>) { pendingPlan = plan }
+
+    @Synchronized fun takePendingPlan(): Map<String, Any?>? = pendingPlan.also { pendingPlan = null }
+
+    /** True while the last snapshot is neither idle nor terminal. */
+    fun isSessionLive(): Boolean {
+        val st = Snapshots.state(lastSnapshot)
+        return !(Snapshots.isTerminal(st) || st == "idle")
+    }
+
+    /** Engine thread: true while an old session is torn down for a new start (its stopped snapshot is not emitted). */
+    private var replacing = false
+
     @Volatile var snapshotListener: ((Map<String, Any?>) -> Unit)? = null
 
     private class Session(val id: Long, val sounds: SoundBank, val engine: WorkoutEngine) {
@@ -74,6 +90,7 @@ object EngineHost {
 
     private val emitter = object : Emitter {
       override fun emit(snapshot: Map<String, Any?>) {
+        if (replacing) return
         val copy = HashMap(snapshot)
         lastSnapshot = copy
         val st = Snapshots.state(copy)
@@ -104,7 +121,12 @@ object EngineHost {
             handler.postDelayed({ beginOnEngine(arguments, token, deadlineMs) }, TTS_POLL_MS)
             return
         }
-        session?.let { old -> old.engine.stop(); releaseSession(old) }
+        session?.let { old ->
+            replacing = true
+            old.engine.stop()
+            replacing = false
+            releaseSession(old)
+        }
         val c = clock ?: return
         val sounds = SoundBank(appContext)
         val engine = WorkoutEngine(c, c, LoggingTickPlayer(sounds, c), sounds, v, emitter)
