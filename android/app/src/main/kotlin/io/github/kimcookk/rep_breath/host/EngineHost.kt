@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import io.flutter.plugin.common.EventChannel
 import io.github.kimcookk.rep_breath.SharedPreferencesStorage
 import io.github.kimcookk.rep_breath.engine.Emitter
@@ -68,7 +69,7 @@ object EngineHost {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
         settings = SettingsStore(SharedPreferencesStorage(appContext))
-        thread = HandlerThread("rep_breath.engine").also { it.start() }
+        thread = HandlerThread("rep_breath.engine", Process.THREAD_PRIORITY_AUDIO).also { it.start() }
         handler = Handler(thread.looper)
         clock = HostClock(handler)
         handler.post {
