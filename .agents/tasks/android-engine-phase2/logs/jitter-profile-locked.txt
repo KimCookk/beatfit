@@ -1,0 +1,4 @@
+[screen off/locked (profile)] window 08:29:51-08:36:28 ticks=397
+  late_us (fire - scheduled): mean=18821 p95=42663 max=63900 min=1089
+  interval error us (actual - scheduled spacing): mean=3 p95abs=40366 maxabs=61637
+  ticks scheduled span: 396.0s  expected ticks at 1.0s: 397

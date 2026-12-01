@@ -1,0 +1,4 @@
+[screen on (profile, audio-priority thread)] window 08:38:36-08:40:25 ticks=109
+  late_us (fire - scheduled): mean=10977 p95=24129 max=25806 min=243
+  interval error us (actual - scheduled spacing): mean=1 p95abs=22194 maxabs=24388
+  ticks scheduled span: 108.0s  expected ticks at 1.0s: 109

@@ -1,0 +1,4 @@
+cue1 onDone -> cue2 onStart: 0.803s
+cue2 onDone -> cue3 onStart: 0.801s
+cue3 onDone -> cue4 onStart: 0.802s
+last cue (rem-2-4) onDone -> stage advance: 0.001s (no gap after last)

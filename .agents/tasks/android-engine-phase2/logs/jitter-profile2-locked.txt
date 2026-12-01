@@ -1,0 +1,4 @@
+[locked (profile, audio-priority thread)] window 08:40:27-08:44:20 ticks=233
+  late_us (fire - scheduled): mean=17272 p95=34173 max=40373 min=1533
+  interval error us (actual - scheduled spacing): mean=106 p95abs=31408 maxabs=37652
+  ticks scheduled span: 232.0s  expected ticks at 1.0s: 233

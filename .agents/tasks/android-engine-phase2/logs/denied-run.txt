@@ -1,0 +1,181 @@
+--------- beginning of main
+12-01 08:37:26.267 26231 26231 D RepEngine: host attached; engine thread=rep_breath.engine
+12-01 08:37:26.268 26231 26266 D RepEngine: tts create
+12-01 08:37:26.716 26231 26266 D RepEngine: tts init status=0 koKR=1 setLanguage=1 engine=com.google.android.tts available=true
+12-01 08:37:31.039 26231 26266 D RepEngine: snapshot state=stopped phase= beat=null/null rep=0
+12-01 08:37:31.058 26231 26231 D RepEngine: svc onCreate
+12-01 08:37:31.062 26231 26231 D RepEngine: mediasession active
+12-01 08:37:31.071 26231 26231 D RepEngine: svc startForeground type=mediaPlayback
+12-01 08:37:31.074 26231 26266 D RepEngine: soundpool load name=tick_active path=openFd key=flutter_assets/assets/audio/rendered/tick_active.wav sampleId=1
+12-01 08:37:31.075 26231 26266 D RepEngine: soundpool load name=tick_return path=openFd key=flutter_assets/assets/audio/rendered/tick_return.wav sampleId=2
+12-01 08:37:31.075 26231 26266 D RepEngine: soundpool load name=inhale path=openFd key=flutter_assets/assets/audio/rendered/inhale.wav sampleId=3
+12-01 08:37:31.075 26231 26266 D RepEngine: soundpool load name=exhale path=openFd key=flutter_assets/assets/audio/rendered/exhale.wav sampleId=4
+12-01 08:37:31.080 26231 26266 D RepEngine: focus request result=1 (1=granted 0=failed 2=delayed)
+12-01 08:37:31.082 26231 26266 D RepEngine: session begin id=1 ttsReady=true koKR=true
+12-01 08:37:31.083 26231 26266 D RepEngine: snapshot state=countdown phase=null beat=0/0 rep=0
+12-01 08:37:31.084 26231 26266 D RepEngine: wakelock acquire
+12-01 08:37:31.089 26231 26266 D RepEngine: tts speak id=cd-1 text=오 result=0
+12-01 08:37:31.089 26231 26266 D RepEngine: soundpool loaded name=tick_active sampleId=1 status=0
+12-01 08:37:31.089 26231 26266 D RepEngine: soundpool loaded name=tick_return sampleId=2 status=0
+12-01 08:37:31.089 26231 26266 D RepEngine: soundpool loaded name=inhale sampleId=3 status=0
+12-01 08:37:31.089 26231 26266 D RepEngine: soundpool loaded name=exhale sampleId=4 status=0
+12-01 08:37:31.181 26231 26266 D RepEngine: tts onStart id=cd-1
+12-01 08:37:31.753 26231 26266 D RepEngine: tts onDone id=cd-1
+12-01 08:37:32.084 26231 26266 D RepEngine: timer sched_ns=3967279192184 fire_ns=3967279903121 late_us=710
+12-01 08:37:32.085 26231 26266 D RepEngine: snapshot state=countdown phase=null beat=0/0 rep=0
+12-01 08:37:32.087 26231 26266 D RepEngine: tts speak id=cd-2 text=사 result=0
+12-01 08:37:32.087 26231 26266 D RepEngine: timer sched_ns=3967279238278 fire_ns=3967283900933 late_us=4662
+12-01 08:37:32.126 26231 26266 D RepEngine: tts onStart id=cd-2
+12-01 08:37:32.735 26231 26266 D RepEngine: tts onDone id=cd-2
+12-01 08:37:33.085 26231 26266 D RepEngine: timer sched_ns=3968279192184 fire_ns=3968281492808 late_us=2300
+12-01 08:37:33.086 26231 26266 D RepEngine: snapshot state=countdown phase=null beat=0/0 rep=0
+12-01 08:37:33.088 26231 26266 D RepEngine: tts speak id=cd-3 text=삼 result=0
+12-01 08:37:33.089 26231 26266 D RepEngine: timer sched_ns=3968283950256 fire_ns=3968285065308 late_us=1115
+12-01 08:37:33.134 26231 26266 D RepEngine: tts onStart id=cd-3
+12-01 08:37:33.796 26231 26266 D RepEngine: tts onDone id=cd-3
+12-01 08:37:34.085 26231 26266 D RepEngine: timer sched_ns=3969279192184 fire_ns=3969281807339 late_us=2615
+12-01 08:37:34.086 26231 26266 D RepEngine: snapshot state=countdown phase=null beat=0/0 rep=0
+12-01 08:37:34.089 26231 26266 D RepEngine: tts speak id=cd-4 text=이 result=0
+12-01 08:37:34.090 26231 26266 D RepEngine: timer sched_ns=3969285139006 fire_ns=3969286625724 late_us=1486
+12-01 08:37:34.133 26231 26266 D RepEngine: tts onStart id=cd-4
+12-01 08:37:34.713 26231 26266 D RepEngine: tts onDone id=cd-4
+12-01 08:37:35.085 26231 26266 D RepEngine: timer sched_ns=3970279192184 fire_ns=3970281481870 late_us=2289
+12-01 08:37:35.086 26231 26266 D RepEngine: snapshot state=countdown phase=null beat=0/0 rep=0
+12-01 08:37:35.088 26231 26266 D RepEngine: tts speak id=cd-5 text=일 result=0
+12-01 08:37:35.090 26231 26266 D RepEngine: timer sched_ns=3970286751506 fire_ns=3970286777911 late_us=26
+12-01 08:37:35.131 26231 26266 D RepEngine: tts onStart id=cd-5
+12-01 08:37:35.723 26231 26266 D RepEngine: tts onDone id=cd-5
+12-01 08:37:36.085 26231 26266 D RepEngine: timer sched_ns=3971279192184 fire_ns=3971281278640 late_us=2086
+12-01 08:37:36.086 26231 26266 D RepEngine: snapshot state=transition phase=null beat=0/0 rep=0
+12-01 08:37:37.086 26231 26266 D RepEngine: timer sched_ns=3972279192184 fire_ns=3972281870254 late_us=2678
+12-01 08:37:37.086 26231 26266 D RepEngine: snapshot state=firstPhase phase=밀기 beat=1/1 rep=0
+12-01 08:37:37.095 26231 26266 D RepEngine: soundpool play name=exhale stream=1
+12-01 08:37:37.095 26231 26266 D RepEngine: tick src=tick_active sched_ns=3972279192184 fire_ns=3972291888067 late_us=12695
+12-01 08:37:37.096 26231 26266 D RepEngine: soundpool play name=tick_active stream=2
+12-01 08:37:38.085 26231 26266 D RepEngine: timer sched_ns=3973279192184 fire_ns=3973281704473 late_us=2512
+12-01 08:37:38.086 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=1/2 rep=0
+12-01 08:37:38.090 26231 26266 D RepEngine: soundpool play name=inhale stream=3
+12-01 08:37:38.090 26231 26266 D RepEngine: tick src=tick_return sched_ns=3973279192184 fire_ns=3973286953431 late_us=7761
+12-01 08:37:38.091 26231 26266 D RepEngine: soundpool play name=tick_return stream=4
+12-01 08:37:39.084 26231 26266 D RepEngine: timer sched_ns=3974279192184 fire_ns=3974280187337 late_us=995
+12-01 08:37:39.084 26231 26266 D RepEngine: tick src=tick_return sched_ns=3974279192184 fire_ns=3974280415358 late_us=1223
+12-01 08:37:39.084 26231 26266 D RepEngine: soundpool play name=tick_return stream=5
+12-01 08:37:39.084 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=2/2 rep=0
+12-01 08:37:39.087 26231 26266 D RepEngine: timer sched_ns=3974281927129 fire_ns=3974283100566 late_us=1173
+12-01 08:37:40.084 26231 26266 D RepEngine: timer sched_ns=3975279192184 fire_ns=3975280339785 late_us=1147
+12-01 08:37:40.084 26231 26266 D RepEngine: snapshot state=repCompleted phase=돌아오기 beat=0/0 rep=1
+12-01 08:37:40.099 26231 26266 D RepEngine: tts speak id=rc-6 text=하나 result=0
+12-01 08:37:40.100 26231 26266 D RepEngine: snapshot state=firstPhase phase=밀기 beat=1/1 rep=1
+12-01 08:37:40.108 26231 26266 D RepEngine: soundpool play name=exhale stream=6
+12-01 08:37:40.108 26231 26266 D RepEngine: tick src=tick_active sched_ns=3975279192184 fire_ns=3975304889889 late_us=25697
+12-01 08:37:40.109 26231 26266 D RepEngine: soundpool play name=tick_active stream=7
+12-01 08:37:40.136 26231 26266 D RepEngine: tts onStart id=rc-6
+12-01 08:37:40.814 26231 26266 D RepEngine: tts onDone id=rc-6
+12-01 08:37:41.085 26231 26266 D RepEngine: timer sched_ns=3976279192184 fire_ns=3976281793013 late_us=2600
+12-01 08:37:41.086 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=1/2 rep=1
+12-01 08:37:41.094 26231 26266 D RepEngine: soundpool play name=inhale stream=8
+12-01 08:37:41.094 26231 26266 D RepEngine: tick src=tick_return sched_ns=3976279192184 fire_ns=3976290172649 late_us=10980
+12-01 08:37:41.096 26231 26266 D RepEngine: soundpool play name=tick_return stream=9
+12-01 08:37:42.085 26231 26266 D RepEngine: timer sched_ns=3977279192184 fire_ns=3977281478378 late_us=2286
+12-01 08:37:42.085 26231 26266 D RepEngine: tick src=tick_return sched_ns=3977279192184 fire_ns=3977281836659 late_us=2644
+12-01 08:37:42.086 26231 26266 D RepEngine: soundpool play name=tick_return stream=10
+12-01 08:37:42.086 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=2/2 rep=1
+12-01 08:37:42.086 26231 26266 D RepEngine: timer sched_ns=3977282140878 fire_ns=3977282851971 late_us=711
+12-01 08:37:43.084 26231 26266 D RepEngine: timer sched_ns=3978279192184 fire_ns=3978280137127 late_us=944
+12-01 08:37:43.084 26231 26266 D RepEngine: snapshot state=repCompleted phase=돌아오기 beat=0/0 rep=2
+12-01 08:37:43.094 26231 26266 D RepEngine: tts speak id=rc-7 text=둘 result=0
+12-01 08:37:43.094 26231 26266 D RepEngine: snapshot state=firstPhase phase=밀기 beat=1/1 rep=2
+12-01 08:37:43.109 26231 26266 D RepEngine: soundpool play name=exhale stream=11
+12-01 08:37:43.109 26231 26266 D RepEngine: tick src=tick_active sched_ns=3978279192184 fire_ns=3978305274419 late_us=26082
+12-01 08:37:43.109 26231 26266 D RepEngine: soundpool play name=tick_active stream=12
+12-01 08:37:43.137 26231 26266 D RepEngine: tts onStart id=rc-7
+12-01 08:37:43.728 26231 26266 D RepEngine: tts onDone id=rc-7
+12-01 08:37:44.084 26231 26266 D RepEngine: timer sched_ns=3979279192184 fire_ns=3979279930721 late_us=738
+12-01 08:37:44.084 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=1/2 rep=2
+12-01 08:37:44.092 26231 26266 D RepEngine: soundpool play name=inhale stream=13
+12-01 08:37:44.092 26231 26266 D RepEngine: tick src=tick_return sched_ns=3979279192184 fire_ns=3979288811814 late_us=9619
+12-01 08:37:44.092 26231 26266 D RepEngine: soundpool play name=tick_return stream=14
+12-01 08:37:45.084 26231 26266 D RepEngine: timer sched_ns=3980279192184 fire_ns=3980280184470 late_us=992
+12-01 08:37:45.084 26231 26266 D RepEngine: tick src=tick_return sched_ns=3980279192184 fire_ns=3980280578637 late_us=1386
+12-01 08:37:45.085 26231 26266 D RepEngine: soundpool play name=tick_return stream=15
+12-01 08:37:45.085 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=2/2 rep=2
+12-01 08:37:45.085 26231 26266 D RepEngine: timer sched_ns=3980280343481 fire_ns=3980281610460 late_us=1266
+12-01 08:37:46.085 26231 26266 D RepEngine: timer sched_ns=3981279192184 fire_ns=3981280884366 late_us=1692
+12-01 08:37:46.085 26231 26266 D RepEngine: snapshot state=repCompleted phase=돌아오기 beat=0/0 rep=3
+12-01 08:37:46.094 26231 26266 D RepEngine: tts speak id=rc-8 text=셋 result=0
+12-01 08:37:46.094 26231 26266 D RepEngine: snapshot state=firstPhase phase=밀기 beat=1/1 rep=3
+12-01 08:37:46.104 26231 26266 D RepEngine: soundpool play name=exhale stream=16
+12-01 08:37:46.104 26231 26266 D RepEngine: tick src=tick_active sched_ns=3981279192184 fire_ns=3981300629834 late_us=21437
+12-01 08:37:46.104 26231 26266 D RepEngine: soundpool play name=tick_active stream=17
+12-01 08:37:46.135 26231 26266 D RepEngine: tts onStart id=rc-8
+12-01 08:37:46.683 26231 26266 D RepEngine: tts onDone id=rc-8
+12-01 08:37:47.084 26231 26266 D RepEngine: timer sched_ns=3982279192184 fire_ns=3982279895511 late_us=703
+12-01 08:37:47.084 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=1/2 rep=3
+12-01 08:37:47.092 26231 26266 D RepEngine: soundpool play name=inhale stream=18
+12-01 08:37:47.092 26231 26266 D RepEngine: tick src=tick_return sched_ns=3982279192184 fire_ns=3982288896344 late_us=9704
+12-01 08:37:47.094 26231 26266 D RepEngine: soundpool play name=tick_return stream=19
+12-01 08:37:48.084 26231 26266 D RepEngine: timer sched_ns=3983279192184 fire_ns=3983280174886 late_us=982
+12-01 08:37:48.084 26231 26266 D RepEngine: tick src=tick_return sched_ns=3983279192184 fire_ns=3983280527594 late_us=1335
+12-01 08:37:48.084 26231 26266 D RepEngine: soundpool play name=tick_return stream=20
+12-01 08:37:48.085 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=2/2 rep=3
+12-01 08:37:48.085 26231 26266 D RepEngine: timer sched_ns=3983280284574 fire_ns=3983281542021 late_us=1257
+12-01 08:37:49.084 26231 26266 D RepEngine: timer sched_ns=3984279192184 fire_ns=3984280820771 late_us=1628
+12-01 08:37:49.085 26231 26266 D RepEngine: snapshot state=repCompleted phase=돌아오기 beat=0/0 rep=4
+12-01 08:37:49.094 26231 26266 D RepEngine: tts speak id=rc-9 text=넷 result=0
+12-01 08:37:49.100 26231 26266 D RepEngine: snapshot state=firstPhase phase=밀기 beat=1/1 rep=4
+12-01 08:37:49.109 26231 26266 D RepEngine: soundpool play name=exhale stream=21
+12-01 08:37:49.109 26231 26266 D RepEngine: tick src=tick_active sched_ns=3984279192184 fire_ns=3984305326656 late_us=26134
+12-01 08:37:49.109 26231 26266 D RepEngine: soundpool play name=tick_active stream=22
+12-01 08:37:49.127 26231 26266 D RepEngine: tts onStart id=rc-9
+12-01 08:37:49.679 26231 26266 D RepEngine: tts onDone id=rc-9
+12-01 08:37:50.084 26231 26266 D RepEngine: timer sched_ns=3985279192184 fire_ns=3985280683010 late_us=1490
+12-01 08:37:50.085 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=1/2 rep=4
+12-01 08:37:50.092 26231 26266 D RepEngine: soundpool play name=inhale stream=23
+12-01 08:37:50.093 26231 26266 D RepEngine: tick src=tick_return sched_ns=3985279192184 fire_ns=3985288980666 late_us=9788
+12-01 08:37:50.093 26231 26266 D RepEngine: soundpool play name=tick_return stream=24
+12-01 08:37:51.085 26231 26266 D RepEngine: timer sched_ns=3986279192184 fire_ns=3986281461499 late_us=2269
+12-01 08:37:51.085 26231 26266 D RepEngine: tick src=tick_return sched_ns=3986279192184 fire_ns=3986281822280 late_us=2630
+12-01 08:37:51.090 26231 26266 D RepEngine: soundpool play name=tick_return stream=25
+12-01 08:37:51.090 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=2/2 rep=4
+12-01 08:37:51.091 26231 26266 D RepEngine: timer sched_ns=3986281004677 fire_ns=3986287176082 late_us=6171
+12-01 08:37:52.084 26231 26266 D RepEngine: timer sched_ns=3987279192184 fire_ns=3987280498061 late_us=1305
+12-01 08:37:52.085 26231 26266 D RepEngine: snapshot state=repCompleted phase=돌아오기 beat=0/0 rep=5
+12-01 08:37:52.096 26231 26266 D RepEngine: tts speak id=rc-10 text=다섯 result=0
+12-01 08:37:52.096 26231 26266 D RepEngine: snapshot state=firstPhase phase=밀기 beat=1/1 rep=5
+12-01 08:37:52.105 26231 26266 D RepEngine: soundpool play name=exhale stream=26
+12-01 08:37:52.105 26231 26266 D RepEngine: tick src=tick_active sched_ns=3987279192184 fire_ns=3987301108582 late_us=21916
+12-01 08:37:52.106 26231 26266 D RepEngine: soundpool play name=tick_active stream=27
+12-01 08:37:52.131 26231 26266 D RepEngine: tts onStart id=rc-10
+12-01 08:37:52.871 26231 26266 D RepEngine: tts onDone id=rc-10
+12-01 08:37:53.084 26231 26266 D RepEngine: timer sched_ns=3988279192184 fire_ns=3988280757696 late_us=1565
+12-01 08:37:53.085 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=1/2 rep=5
+12-01 08:37:53.093 26231 26266 D RepEngine: soundpool play name=inhale stream=28
+12-01 08:37:53.093 26231 26266 D RepEngine: tick src=tick_return sched_ns=3988279192184 fire_ns=3988289708530 late_us=10516
+12-01 08:37:53.095 26231 26266 D RepEngine: soundpool play name=tick_return stream=29
+12-01 08:37:54.085 26231 26266 D RepEngine: timer sched_ns=3989279192184 fire_ns=3989281482071 late_us=2289
+12-01 08:37:54.085 26231 26266 D RepEngine: tick src=tick_return sched_ns=3989279192184 fire_ns=3989281706706 late_us=2514
+12-01 08:37:54.086 26231 26266 D RepEngine: soundpool play name=tick_return stream=30
+12-01 08:37:54.086 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=2/2 rep=5
+12-01 08:37:54.086 26231 26266 D RepEngine: timer sched_ns=3989281125144 fire_ns=3989282322019 late_us=1196
+12-01 08:37:55.084 26231 26266 D RepEngine: timer sched_ns=3990279192184 fire_ns=3990280491289 late_us=1299
+12-01 08:37:55.085 26231 26266 D RepEngine: snapshot state=repCompleted phase=돌아오기 beat=0/0 rep=6
+12-01 08:37:55.094 26231 26266 D RepEngine: tts speak id=rc-11 text=여섯 result=0
+12-01 08:37:55.095 26231 26266 D RepEngine: snapshot state=firstPhase phase=밀기 beat=1/1 rep=6
+12-01 08:37:55.103 26231 26266 D RepEngine: soundpool play name=exhale stream=31
+12-01 08:37:55.103 26231 26266 D RepEngine: tick src=tick_active sched_ns=3990279192184 fire_ns=3990299113581 late_us=19921
+12-01 08:37:55.104 26231 26266 D RepEngine: soundpool play name=tick_active stream=32
+12-01 08:37:55.127 26231 26266 D RepEngine: tts onStart id=rc-11
+12-01 08:37:55.853 26231 26266 D RepEngine: tts onDone id=rc-11
+12-01 08:37:56.084 26231 26266 D RepEngine: timer sched_ns=3991279192184 fire_ns=3991280753893 late_us=1561
+12-01 08:37:56.085 26231 26266 D RepEngine: snapshot state=secondPhase phase=돌아오기 beat=1/2 rep=6
+12-01 08:37:56.093 26231 26266 D RepEngine: soundpool play name=inhale stream=33
+12-01 08:37:56.093 26231 26266 D RepEngine: tick src=tick_return sched_ns=3991279192184 fire_ns=3991289633737 late_us=10441
+12-01 08:37:56.093 26231 26266 D RepEngine: soundpool play name=tick_return stream=34
+12-01 08:37:56.459 26231 26266 D RepEngine: snapshot state=stopped phase=null beat=0/0 rep=6
+12-01 08:37:56.460 26231 26266 D RepEngine: wakelock release
+12-01 08:37:56.461 26231 26231 D RepEngine: mediasession released
+12-01 08:37:56.464 26231 26231 D RepEngine: svc stopForeground+stopSelf
+12-01 08:37:56.466 26231 26266 D RepEngine: soundpool released
+12-01 08:37:56.466 26231 26266 D RepEngine: focus abandon
+12-01 08:37:56.468 26231 26266 D RepEngine: session released id=1
+12-01 08:37:56.483 26231 26231 D RepEngine: svc onDestroy
