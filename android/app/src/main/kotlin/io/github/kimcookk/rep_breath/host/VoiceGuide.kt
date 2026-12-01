@@ -49,14 +49,14 @@ class VoiceGuide(
         if (tts != null) return
         initDone = false
         koreanAvailable = false
-        RepLog.d("tts create")
+        RepLog.d { "tts create" }
         tts = TextToSpeech(context) { status -> engineHandler.post { onInit(status) } }
     }
 
     private fun onInit(status: Int) {
         val t = tts ?: return
         if (status != TextToSpeech.SUCCESS) {
-            RepLog.e("tts init status=$status (failed)")
+            RepLog.e { "tts init status=$status (failed)" }
             koreanAvailable = false
             initDone = true
             val wasActive = sessionActive
@@ -75,7 +75,7 @@ class VoiceGuide(
         val set = t.setLanguage(Locale.KOREA)
         koreanAvailable = TtsErrorPolicy.isKoreanAvailable(avail) && TtsErrorPolicy.isKoreanAvailable(set)
         initDone = true
-        RepLog.d("tts init status=$status koKR=$avail setLanguage=$set engine=${t.defaultEngine} available=$koreanAvailable")
+        RepLog.d { "tts init status=$status koKR=$avail setLanguage=$set engine=${t.defaultEngine} available=$koreanAvailable" }
     }
 
     fun shutdown() {
@@ -92,7 +92,7 @@ class VoiceGuide(
         tts = null
         initDone = false
         koreanAvailable = false
-        RepLog.d("tts shutdown")
+        RepLog.d { "tts shutdown" }
     }
 
     // MARK: ReminderSpeechOutput
@@ -114,7 +114,7 @@ class VoiceGuide(
             return handle
         }
         val r = t.speak(text, TextToSpeech.QUEUE_ADD, null, handle.id)
-        RepLog.d("tts enqueue id=${handle.id} last=${handle.isLast} gapSec=$postDelaySeconds speak=$r")
+        RepLog.d { "tts enqueue id=${handle.id} last=${handle.isLast} gapSec=$postDelaySeconds speak=$r" }
         if (r == TextToSpeech.ERROR) failAsync(TtsErrorPolicy.ENGINE_RESET_MESSAGE, "speak returned ERROR")
         if (postDelaySeconds > 0.0) {
             val gapId = "gap-$generation-$i"
@@ -125,7 +125,7 @@ class VoiceGuide(
     }
 
     private fun failAsync(message: String, why: String) {
-        RepLog.e("tts fatal: $why")
+        RepLog.e { "tts fatal: $why" }
         engineHandler.post { fatal(message) }
     }
 
@@ -146,7 +146,7 @@ class VoiceGuide(
         val t = tts?.takeIf { initDone } ?: return
         val id = "$prefix-${++seq}"
         val r = t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-        RepLog.d("tts speak id=$id text=$text result=$r")
+        RepLog.d { "tts speak id=$id text=$text result=$r" }
         if (r == TextToSpeech.ERROR) failAsync(TtsErrorPolicy.ENGINE_RESET_MESSAGE, "speak returned ERROR")
     }
 
@@ -160,12 +160,12 @@ class VoiceGuide(
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) = post(utteranceId) { id ->
             val h = cues[id]
-            RepLog.d("tts onStart id=$id")
+            RepLog.d { "tts onStart id=$id" }
             if (h != null) reminder.didStart(h)
         }
 
         override fun onDone(utteranceId: String?) = post(utteranceId) { id ->
-            RepLog.d("tts onDone id=$id")
+            RepLog.d { "tts onDone id=$id" }
             val cue = cues[id]
             if (cue != null) {
                 reminder.didFinish(cue)
@@ -175,7 +175,7 @@ class VoiceGuide(
         }
 
         override fun onStop(utteranceId: String?, interrupted: Boolean) = post(utteranceId) { id ->
-            RepLog.d("tts onStop id=$id interrupted=$interrupted")
+            RepLog.d { "tts onStop id=$id interrupted=$interrupted" }
         }
 
         @Deprecated("Deprecated in Java")
@@ -203,12 +203,12 @@ class VoiceGuide(
     private fun handleError(id: String, code: Int) {
         val cue = cues[id]
         if (cue == null && !gaps.containsKey(id)) {
-            RepLog.w("tts onError id=$id code=$code (non-reminder)")
+            RepLog.w { "tts onError id=$id code=$code (non-reminder)" }
             if (TtsErrorPolicy.decideOther(code) == TtsErrorPolicy.Decision.FATAL) fatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
             return
         }
         val decision = if (cue != null) TtsErrorPolicy.decideReminderCue(cue.isLast, code) else TtsErrorPolicy.decideOther(code)
-        RepLog.w("tts onError id=$id code=$code decision=$decision")
+        RepLog.w { "tts onError id=$id code=$code decision=$decision" }
         when (decision) {
             TtsErrorPolicy.Decision.FATAL -> fatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
             TtsErrorPolicy.Decision.SKIP_FINISH -> cue?.let { reminder.didFinish(it) }

@@ -25,7 +25,7 @@ class FocusController(
     private var receiver: BroadcastReceiver? = null
 
     private val listener = AudioManager.OnAudioFocusChangeListener { change ->
-        RepLog.d("focus change=$change")
+        RepLog.d { "focus change=$change" }
         if (InterruptionPolicy.isPermanentLoss(change)) lost = true
         if (InterruptionPolicy.onFocusChange(change) == InterruptionPolicy.Action.PAUSE) onPause()
     }
@@ -52,7 +52,7 @@ class FocusController(
             .build()
         val result = audio.requestAudioFocus(req)
         // A failed request is logged and the session continues (no new user-visible rule).
-        RepLog.d("focus request result=$result (1=granted 0=failed 2=delayed)")
+        RepLog.d { "focus request result=$result (1=granted 0=failed 2=delayed)" }
         request = req
         lost = result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED && lost
         if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) lost = false
@@ -67,7 +67,7 @@ class FocusController(
         if (receiver != null) return
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                RepLog.d("noisy route")
+                RepLog.d { "noisy route" }
                 if (InterruptionPolicy.onNoisy() == InterruptionPolicy.Action.PAUSE) onPause()
             }
         }
@@ -82,7 +82,7 @@ class FocusController(
 
     /** Terminal: abandon focus and unregister the receiver. Idempotent. */
     fun release() {
-        if (request != null) RepLog.d("focus abandon")
+        if (request != null) RepLog.d { "focus abandon" }
         abandonRequest()
         receiver?.let { runCatching { context.unregisterReceiver(it) } }
         receiver = null

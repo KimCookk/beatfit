@@ -79,7 +79,7 @@ object EngineHost {
             voice = VoiceGuide(appContext, handler) { message -> session?.engine?.fail(message) }.also { it.ensureCreated() }
             scheduleTtsIdleRelease()
         }
-        RepLog.d("host attached; engine thread=${thread.name}")
+        RepLog.d { "host attached; engine thread=${thread.name}" }
     }
 
     // MARK: Event sink (main thread)
@@ -99,7 +99,7 @@ object EngineHost {
         val copy = HashMap(snapshot)
         lastSnapshot = copy
         val st = Snapshots.state(copy)
-        RepLog.d("snapshot state=$st phase=${copy["currentPhaseLabel"]} beat=${copy["currentBeat"]}/${copy["beatTotal"]} rep=${copy["repCount"]}")
+        RepLog.d { "snapshot state=$st phase=${copy["currentPhaseLabel"]} beat=${copy["currentBeat"]}/${copy["beatTotal"]} rep=${copy["repCount"]}" }
         snapshotListener?.invoke(copy)
         main.post { sink?.success(HashMap(copy)) }
         if (Snapshots.isTerminal(st)) {
@@ -121,7 +121,8 @@ object EngineHost {
     private fun beginOnEngine(arguments: Map<String, Any?>, token: Long, deadlineMs: Long, first: Boolean = true) {
         if (token != beginToken) return // superseded by a stop/another start
         val v = voice ?: return
-        if (first) v.ensureCreated()
+        idleRelease?.let { handler.removeCallbacks(it) }
+        v.ensureCreated()
         if (!v.ready && System.nanoTime() / 1_000_000 < deadlineMs) {
             handler.postDelayed({ beginOnEngine(arguments, token, deadlineMs, false) }, TTS_POLL_MS)
             return
@@ -151,7 +152,7 @@ object EngineHost {
             handler.postDelayed({ waitForSoundsThenStart(arguments, token, v, c, sounds, deadlineMs) }, SOUND_POLL_MS)
             return
         }
-        if (!sounds.allLoaded) RepLog.w("soundpool not fully loaded after ${SOUND_LOAD_WAIT_MS}ms; starting anyway")
+        if (!sounds.allLoaded) RepLog.w { "soundpool not fully loaded after ${SOUND_LOAD_WAIT_MS}ms; starting anyway" }
         val engine = WorkoutEngine(c, c, LoggingTickPlayer(sounds, c), sounds, v, emitter)
         val id = ++sessionSeq
         val focus = FocusController(appContext, handler) { if (session?.id == id) engine.pause() }
@@ -159,7 +160,7 @@ object EngineHost {
         session = s
         focus.start()
         v.sessionActive = true
-        RepLog.d("session begin id=${s.id} ttsReady=${v.ready} koKR=${v.hasKoreanVoice}")
+        RepLog.d { "session begin id=${s.id} ttsReady=${v.ready} koKR=${v.hasKoreanVoice}" }
         engine.start(arguments)
     }
 
@@ -210,6 +211,6 @@ object EngineHost {
             voice?.sessionActive = false
             scheduleTtsIdleRelease()
         }
-        RepLog.d("session released id=${s.id}")
+        RepLog.d { "session released id=${s.id}" }
     }
 }

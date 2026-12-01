@@ -18,7 +18,7 @@ class SessionMediaSession(context: Context) {
             override fun onStop() = EngineHost.stop()
         })
         session.isActive = true
-        RepLog.d("mediasession active")
+        RepLog.d { "mediasession active" }
     }
 
     fun update(state: String, phaseLabel: String) {
@@ -41,6 +41,6 @@ class SessionMediaSession(context: Context) {
     fun release() {
         session.isActive = false
         session.release()
-        RepLog.d("mediasession released")
+        RepLog.d { "mediasession released" }
     }
 }

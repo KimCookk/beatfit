@@ -46,7 +46,7 @@ class WorkoutService : Service() {
         factory.ensureChannel()
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "rep_breath:session").apply { setReferenceCounted(false) }
-        RepLog.d("svc onCreate")
+        RepLog.d { "svc onCreate" }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -60,10 +60,10 @@ class WorkoutService : Service() {
                 } else {
                     startForeground(NOTIF_ID, n)
                 }
-                RepLog.d("svc startForeground type=mediaPlayback")
+                RepLog.d { "svc startForeground type=mediaPlayback" }
                 val plan = EngineHost.takePendingPlan()
                 if (plan == null) {
-                    RepLog.w("svc start without a pending plan; stopping")
+                    RepLog.w { "svc start without a pending plan; stopping" }
                     finish()
                     return START_NOT_STICKY
                 }
@@ -102,7 +102,7 @@ class WorkoutService : Service() {
         val wl = wakeLock ?: return
         if (!wl.isHeld) {
             wl.acquire()
-            RepLog.d("wakelock acquire")
+            RepLog.d { "wakelock acquire" }
         }
     }
 
@@ -110,7 +110,7 @@ class WorkoutService : Service() {
         val wl = wakeLock ?: return
         if (wl.isHeld) {
             wl.release()
-            RepLog.d("wakelock release")
+            RepLog.d { "wakelock release" }
         }
     }
 
@@ -123,12 +123,12 @@ class WorkoutService : Service() {
         mediaSession?.release()
         mediaSession = null
         stopForeground(STOP_FOREGROUND_REMOVE)
-        RepLog.d("svc stopForeground+stopSelf")
+        RepLog.d { "svc stopForeground+stopSelf" }
         stopSelf()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        RepLog.d("svc onTaskRemoved")
+        RepLog.d { "svc onTaskRemoved" }
         EngineHost.stop()
         finish()
         super.onTaskRemoved(rootIntent)
@@ -139,7 +139,7 @@ class WorkoutService : Service() {
         releaseWakeLock()
         mediaSession?.release()
         mediaSession = null
-        RepLog.d("svc onDestroy")
+        RepLog.d { "svc onDestroy" }
         super.onDestroy()
     }
 }

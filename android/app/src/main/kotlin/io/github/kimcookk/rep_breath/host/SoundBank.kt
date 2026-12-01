@@ -35,7 +35,7 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
     init {
         pool?.setOnLoadCompleteListener { _, sampleId, status ->
             val name = nameBySample[sampleId]
-            RepLog.d("soundpool loaded name=$name sampleId=$sampleId status=$status")
+            RepLog.d { "soundpool loaded name=$name sampleId=$sampleId status=$status" }
             if (name == null) return@setOnLoadCompleteListener
             if (status == 0) ready.add(name) else loadFallback(name, "soundpool status=$status")
         }
@@ -49,7 +49,7 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
         try {
             FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(SoundKeyMap.assetPath(name))
         } catch (t: Throwable) {
-            RepLog.w("soundpool flutter lookup failed name=$name: $t; using raw asset path")
+            RepLog.w { "soundpool flutter lookup failed name=$name: $t; using raw asset path" }
             "flutter_assets/" + SoundKeyMap.assetPath(name)
         }
 
@@ -60,7 +60,7 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
                 val id = pool?.load(afd, 1) ?: return
                 sampleIds[name] = id
                 nameBySample[id] = name
-                RepLog.d("soundpool load name=$name path=openFd key=$key sampleId=$id")
+                RepLog.d { "soundpool load name=$name path=openFd key=$key sampleId=$id" }
             }
         } catch (e: IOException) {
             loadFallback(name, "openFd failed: $e")
@@ -86,9 +86,9 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
                 .build()
             track.write(wav.pcm, 0, wav.pcm.size)
             tracks[name] = track
-            RepLog.d("soundpool load name=$name path=audiotrack-fallback reason=$reason bytes=${wav.pcm.size}")
+            RepLog.d { "soundpool load name=$name path=audiotrack-fallback reason=$reason bytes=${wav.pcm.size}" }
         } catch (t: Throwable) {
-            RepLog.e("soundpool fallback failed name=$name", t) // non-fatal: this clip stays silent
+            RepLog.e(t) { "soundpool fallback failed name=$name" } // non-fatal: this clip stays silent
         }
     }
 
@@ -111,7 +111,7 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
                 streams.add(stream)
                 if (streams.size > 16) streams.removeAt(0)
             }
-            RepLog.d("soundpool play name=$name stream=$stream")
+            RepLog.d { "soundpool play name=$name stream=$stream" }
             return
         }
         val track = tracks[name]
@@ -120,13 +120,13 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
                 track.stop()
                 track.reloadStaticData()
                 track.play()
-                RepLog.d("soundpool play name=$name via=audiotrack")
+                RepLog.d { "soundpool play name=$name via=audiotrack" }
             } catch (t: Throwable) {
-                RepLog.w("soundpool audiotrack play failed name=$name: $t")
+                RepLog.w { "soundpool audiotrack play failed name=$name: $t" }
             }
             return
         }
-        RepLog.w("soundpool play skipped name=$name (not loaded)")
+        RepLog.w { "soundpool play skipped name=$name (not loaded)" }
     }
 
     /** Stops every playing stream; the pool stays usable (pause/resume). */
@@ -143,7 +143,7 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
         pool?.release()
         pool = null
         ready.clear()
-        RepLog.d("soundpool released")
+        RepLog.d { "soundpool released" }
     }
 }
 

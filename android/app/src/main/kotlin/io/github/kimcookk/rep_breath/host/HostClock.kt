@@ -26,7 +26,7 @@ class HostClock(private val handler: Handler) : Clock, Scheduler {
         handler.postAtTime({
             val fire = System.nanoTime()
             currentSchedNs = atNs
-            RepLog.d("timer sched_ns=$atNs fire_ns=$fire late_us=${(fire - atNs) / 1000}")
+            RepLog.d { "timer sched_ns=$atNs fire_ns=$fire late_us=${(fire - atNs) / 1000}" }
             task.run()
         }, token, at)
         return object : Cancellable {
@@ -48,12 +48,12 @@ class HostClock(private val handler: Handler) : Clock, Scheduler {
 class LoggingTickPlayer(private val delegate: TickPlayer, private val clock: HostClock) : TickPlayer {
     override fun tick(source: String) {
         if (SoundKeyMap.tickName(source) == null) {
-            RepLog.d("tick-silent src='$source'")
+            RepLog.d { "tick-silent src='$source'" }
             return
         }
         val sched = clock.currentSchedNs
         val fire = System.nanoTime()
-        RepLog.d("tick src=$source sched_ns=$sched fire_ns=$fire late_us=${(fire - sched) / 1000}")
+        RepLog.d { if (sched == 0L) "tick src=$source fire_ns=$fire (first tick, no schedule)" else "tick src=$source sched_ns=$sched fire_ns=$fire late_us=${(fire - sched) / 1000}" }
         delegate.tick(source)
     }
 
