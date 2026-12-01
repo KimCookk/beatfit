@@ -1,0 +1,26 @@
+== sample 1 (~3 s after screen off)
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.kts.beatfitapp; callingUid: 10210; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { act=io.github.kimcookk.rep_breath.action.START cmp=com.kts.beatfitapp/io.github.kimcookk.rep_breath.WorkoutService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:36; callerTargetSdkVersion:36; startForegroundCount:0; bindFromPackage:null: isBindService:false]; startForegroundDelayMs:11791878
+    isForeground=true foregroundId=1001 types=0x00000002 foregroundNoti=Notification(channel=workout shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport actions=2 vis=PUBLIC semFlags=0x0 semPriority=0 semMissedCount=0)
+  mWakefulness=Dozing
+  PARTIAL_WAKE_LOCK                 'rep_breath:session' ACQ=-8s882ms (uid=10210 pid=6751 displayId=-1 lock=43a1d66)
+12-01 11:33:22:386 abandonAudioFocus() from uid/pid 10210/6751 clientId=android.media.AudioManager@e442d0io.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@ec5a683 callingPack=com.kts.beatfitapp
+12-01 14:10:22:653 requestAudioFocus() from uid/pid 10210/6751 AA=USAGE_MEDIA/CONTENT_TYPE_MUSIC clientId=android.media.AudioManager@e442d0io.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@50742f8 callingPack=com.kts.beatfitapp req=3 flags=0x0 sdk=36
+== sample 2 (~103 s after screen off)
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.kts.beatfitapp; callingUid: 10210; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { act=io.github.kimcookk.rep_breath.action.START cmp=com.kts.beatfitapp/io.github.kimcookk.rep_breath.WorkoutService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:36; callerTargetSdkVersion:36; startForegroundCount:0; bindFromPackage:null: isBindService:false]; startForegroundDelayMs:11791878
+    isForeground=true foregroundId=1001 types=0x00000002 foregroundNoti=Notification(channel=workout shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport actions=2 vis=PUBLIC semFlags=0x0 semPriority=0 semMissedCount=0)
+  mWakefulness=Dozing
+  PARTIAL_WAKE_LOCK                 'rep_breath:session' ACQ=-1m49s248ms LONG (uid=10210 pid=6751 displayId=-1 lock=43a1d66)
+12-01 11:33:22:386 abandonAudioFocus() from uid/pid 10210/6751 clientId=android.media.AudioManager@e442d0io.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@ec5a683 callingPack=com.kts.beatfitapp
+12-01 14:10:22:653 requestAudioFocus() from uid/pid 10210/6751 AA=USAGE_MEDIA/CONTENT_TYPE_MUSIC clientId=android.media.AudioManager@e442d0io.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@50742f8 callingPack=com.kts.beatfitapp req=3 flags=0x0 sdk=36
+== sample 3 (~203 s after screen off)
+    startForegroundCount=1
+    infoAllowStartForeground=[callingPackage: com.kts.beatfitapp; callingUid: 10210; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { act=io.github.kimcookk.rep_breath.action.START cmp=com.kts.beatfitapp/io.github.kimcookk.rep_breath.WorkoutService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:36; callerTargetSdkVersion:36; startForegroundCount:0; bindFromPackage:null: isBindService:false]; startForegroundDelayMs:11791878
+    isForeground=true foregroundId=1001 types=0x00000002 foregroundNoti=Notification(channel=workout shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport actions=2 vis=PUBLIC semFlags=0x0 semPriority=0 semMissedCount=0)
+  mWakefulness=Dozing
+  PARTIAL_WAKE_LOCK                 'rep_breath:session' ACQ=-3m29s547ms LONG (uid=10210 pid=6751 displayId=-1 lock=43a1d66)
+12-01 11:33:22:386 abandonAudioFocus() from uid/pid 10210/6751 clientId=android.media.AudioManager@e442d0io.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@ec5a683 callingPack=com.kts.beatfitapp
+12-01 14:10:22:653 requestAudioFocus() from uid/pid 10210/6751 AA=USAGE_MEDIA/CONTENT_TYPE_MUSIC clientId=android.media.AudioManager@e442d0io.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@50742f8 callingPack=com.kts.beatfitapp req=3 flags=0x0 sdk=36
+== end (adb lost the device; not captured)
+adb: device 'R5CRA0NPQSJ' not found

@@ -35,4 +35,10 @@ object TtsErrorPolicy {
     /** A callback belongs to the current generation only. */
     fun acceptsCallback(callbackGeneration: Long, currentGeneration: Long): Boolean =
         callbackGeneration == currentGeneration
+
+    /** Generation encoded in `rem-<gen>-<i>` / `gap-<gen>-<i>` utterance ids; null for other ids (cd-, rc-). */
+    fun generationOf(id: String): Long? {
+        if (!id.startsWith("rem-") && !id.startsWith("gap-")) return null
+        return id.split('-').getOrNull(1)?.toLongOrNull()
+    }
 }

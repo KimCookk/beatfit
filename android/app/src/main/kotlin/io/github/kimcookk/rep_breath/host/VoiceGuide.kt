@@ -59,7 +59,10 @@ class VoiceGuide(
             RepLog.e("tts init status=$status (failed)")
             koreanAvailable = false
             initDone = true
-            if (sessionActive) onFatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
+            val wasActive = sessionActive
+            discard() // the next begin recreates TextToSpeech
+            initDone = true // this attempt is over: a waiting begin proceeds and reports the Korean error
+            if (wasActive) onFatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
             return
         }
         t.setAudioAttributes(
@@ -77,6 +80,14 @@ class VoiceGuide(
 
     fun shutdown() {
         reminder.stop()
+        discard()
+    }
+
+    /** Releases the TextToSpeech binding; stale callbacks are dropped by the generation bump. */
+    private fun discard() {
+        generation += 1
+        cues.clear()
+        gaps.clear()
         tts?.shutdown()
         tts = null
         initDone = false
@@ -115,7 +126,13 @@ class VoiceGuide(
 
     private fun failAsync(message: String, why: String) {
         RepLog.e("tts fatal: $why")
-        engineHandler.post { onFatal(message) }
+        engineHandler.post { fatal(message) }
+    }
+
+    /** Ends the session with [message] and drops the (dead) engine so the next session recreates it. */
+    private fun fatal(message: String) {
+        onFatal(message)
+        discard()
     }
 
     // MARK: Voice
@@ -174,7 +191,7 @@ class VoiceGuide(
 
         private fun post(utteranceId: String?, block: (String) -> Unit) {
             val id = utteranceId ?: return
-            val gen = generationOf(id)
+            val gen = TtsErrorPolicy.generationOf(id)
             engineHandler.post {
                 // Guard: callbacks of a cleared/old generation are dropped.
                 if (gen != null && !TtsErrorPolicy.acceptsCallback(gen, generation)) return@post
@@ -183,23 +200,17 @@ class VoiceGuide(
         }
     }
 
-    /** Generation encoded in `rem-<gen>-<i>` / `gap-<gen>-<i>` ids; null for cd-/rc- ids. */
-    private fun generationOf(id: String): Long? {
-        if (!id.startsWith("rem-") && !id.startsWith("gap-")) return null
-        return id.split('-').getOrNull(1)?.toLongOrNull()
-    }
-
     private fun handleError(id: String, code: Int) {
         val cue = cues[id]
         if (cue == null && !gaps.containsKey(id)) {
             RepLog.w("tts onError id=$id code=$code (non-reminder)")
-            if (TtsErrorPolicy.decideOther(code) == TtsErrorPolicy.Decision.FATAL) onFatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
+            if (TtsErrorPolicy.decideOther(code) == TtsErrorPolicy.Decision.FATAL) fatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
             return
         }
         val decision = if (cue != null) TtsErrorPolicy.decideReminderCue(cue.isLast, code) else TtsErrorPolicy.decideOther(code)
         RepLog.w("tts onError id=$id code=$code decision=$decision")
         when (decision) {
-            TtsErrorPolicy.Decision.FATAL -> onFatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
+            TtsErrorPolicy.Decision.FATAL -> fatal(TtsErrorPolicy.ENGINE_RESET_MESSAGE)
             TtsErrorPolicy.Decision.SKIP_FINISH -> cue?.let { reminder.didFinish(it) }
             TtsErrorPolicy.Decision.SKIP_PROGRESS -> (cue ?: gaps[id])?.let { reminder.didProgress(it) }
             TtsErrorPolicy.Decision.IGNORE -> {}

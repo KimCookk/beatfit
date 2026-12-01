@@ -19,6 +19,9 @@ import io.github.kimcookk.rep_breath.engine.WorkoutEngine
 object EngineHost {
     private const val TTS_INIT_WAIT_MS = 5_000L
     private const val TTS_POLL_MS = 50L
+    private const val SOUND_LOAD_WAIT_MS = 1_500L
+    private const val SOUND_POLL_MS = 20L
+    private const val TTS_IDLE_RELEASE_MS = 60_000L
 
     private lateinit var appContext: Context
     private lateinit var thread: HandlerThread
@@ -74,6 +77,7 @@ object EngineHost {
         clock = HostClock(handler)
         handler.post {
             voice = VoiceGuide(appContext, handler) { message -> session?.engine?.fail(message) }.also { it.ensureCreated() }
+            scheduleTtsIdleRelease()
         }
         RepLog.d("host attached; engine thread=${thread.name}")
     }
@@ -114,12 +118,12 @@ object EngineHost {
 
     @Synchronized private fun beginTokenAtomic(): Long { beginToken += 1; return beginToken }
 
-    private fun beginOnEngine(arguments: Map<String, Any?>, token: Long, deadlineMs: Long) {
+    private fun beginOnEngine(arguments: Map<String, Any?>, token: Long, deadlineMs: Long, first: Boolean = true) {
         if (token != beginToken) return // superseded by a stop/another start
         val v = voice ?: return
-        v.ensureCreated()
+        if (first) v.ensureCreated()
         if (!v.ready && System.nanoTime() / 1_000_000 < deadlineMs) {
-            handler.postDelayed({ beginOnEngine(arguments, token, deadlineMs) }, TTS_POLL_MS)
+            handler.postDelayed({ beginOnEngine(arguments, token, deadlineMs, false) }, TTS_POLL_MS)
             return
         }
         session?.let { old ->
@@ -128,8 +132,26 @@ object EngineHost {
             replacing = false
             releaseSession(old)
         }
+        idleRelease?.let { handler.removeCallbacks(it) }
         val c = clock ?: return
         val sounds = SoundBank(appContext)
+        // Start only once SoundPool has loaded (previews fire a tick and cue at t=0), capped so a slow load can't stall.
+        waitForSoundsThenStart(arguments, token, v, c, sounds, System.nanoTime() / 1_000_000 + SOUND_LOAD_WAIT_MS)
+    }
+
+    private fun waitForSoundsThenStart(
+        arguments: Map<String, Any?>, token: Long, v: VoiceGuide, c: HostClock, sounds: SoundBank, deadlineMs: Long,
+    ) {
+        if (token != beginToken) { // stopped or superseded while loading
+            sounds.release()
+            if (session == null) scheduleTtsIdleRelease()
+            return
+        }
+        if (!sounds.allLoaded && System.nanoTime() / 1_000_000 < deadlineMs) {
+            handler.postDelayed({ waitForSoundsThenStart(arguments, token, v, c, sounds, deadlineMs) }, SOUND_POLL_MS)
+            return
+        }
+        if (!sounds.allLoaded) RepLog.w("soundpool not fully loaded after ${SOUND_LOAD_WAIT_MS}ms; starting anyway")
         val engine = WorkoutEngine(c, c, LoggingTickPlayer(sounds, c), sounds, v, emitter)
         val id = ++sessionSeq
         val focus = FocusController(appContext, handler) { if (session?.id == id) engine.pause() }
@@ -139,6 +161,16 @@ object EngineHost {
         v.sessionActive = true
         RepLog.d("session begin id=${s.id} ttsReady=${v.ready} koKR=${v.hasKoreanVoice}")
         engine.start(arguments)
+    }
+
+    private var idleRelease: Runnable? = null
+
+    /** Engine thread: drop the TextToSpeech binding after a quiet minute; the next begin recreates it. */
+    private fun scheduleTtsIdleRelease() {
+        idleRelease?.let { handler.removeCallbacks(it) }
+        val r = Runnable { if (session == null) voice?.shutdown() }
+        idleRelease = r
+        handler.postDelayed(r, TTS_IDLE_RELEASE_MS)
     }
 
     fun pause() = post { session?.engine?.pause() }
@@ -157,7 +189,8 @@ object EngineHost {
 
     fun requestSnapshot() = post {
         val s = session
-        if (s != null) s.engine.emitCurrentSnapshot() else emitter.emit(lastSnapshot)
+        // With no session, replay straight to Flutter: going through the emitter would show the service a stale terminal state.
+        if (s != null) s.engine.emitCurrentSnapshot() else { val copy = HashMap(lastSnapshot); main.post { sink?.success(copy) } }
     }
 
     private fun post(block: () -> Unit) {
@@ -175,6 +208,7 @@ object EngineHost {
         if (session === s) {
             session = null
             voice?.sessionActive = false
+            scheduleTtsIdleRelease()
         }
         RepLog.d("session released id=${s.id}")
     }

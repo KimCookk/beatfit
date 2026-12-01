@@ -1,0 +1,21 @@
+== t=1
+  mWakefulness=Dozing
+  12-01 08:38:28.731 - 10210 (com.kts.beatfitapp) - ACQ rep_breath:session (partial)
+  12-01 10:48:48.550 - 10210 (com.kts.beatfitapp) - ACQ rep_breath:session (partial)
+  12-01 10:49:04.785 - 10210 (com.kts.beatfitapp) - REL rep_breath:session
+12-01 07:56:49:781 requestAudioFocus() from uid/pid 10210/19514 AA=USAGE_MEDIA/CONTENT_TYPE_MUSIC clientId=android.media.AudioManager@198b32dio.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@66a3062 callingPack=com.kts.beatfitapp req=3 flags=0x0 sdk=36
+12-01 07:57:03:389 abandonAudioFocus() from uid/pid 10210/19514 clientId=android.media.AudioManager@198b32dio.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@66a3062 callingPack=com.kts.beatfitapp
+12-01 07:59:08:426 requestAudioFocus() from uid/pid 10210/19837 AA=USAGE_MEDIA/CONTENT_TYPE_MUSIC clientId=android.media.AudioManager@fbef0aeio.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@635ae4f callingPack=com.kts.beatfitapp req=3 flags=0x0 sdk=36
+== t=2
+  mWakefulness=Dozing
+  12-01 08:38:28.731 - 10210 (com.kts.beatfitapp) - ACQ rep_breath:session (partial)
+  12-01 10:48:48.550 - 10210 (com.kts.beatfitapp) - ACQ rep_breath:session (partial)
+  12-01 10:49:04.785 - 10210 (com.kts.beatfitapp) - REL rep_breath:session
+12-01 07:56:49:781 requestAudioFocus() from uid/pid 10210/19514 AA=USAGE_MEDIA/CONTENT_TYPE_MUSIC clientId=android.media.AudioManager@198b32dio.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@66a3062 callingPack=com.kts.beatfitapp req=3 flags=0x0 sdk=36
+12-01 07:57:03:389 abandonAudioFocus() from uid/pid 10210/19514 clientId=android.media.AudioManager@198b32dio.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@66a3062 callingPack=com.kts.beatfitapp
+12-01 07:59:08:426 requestAudioFocus() from uid/pid 10210/19837 AA=USAGE_MEDIA/CONTENT_TYPE_MUSIC clientId=android.media.AudioManager@fbef0aeio.github.kimcookk.rep_breath.host.FocusController$$ExternalSyntheticLambda0@635ae4f callingPack=com.kts.beatfitapp req=3 flags=0x0 sdk=36
+== final
+  mWakefulness=Dozing
+  12-01 08:38:28.731 - 10210 (com.kts.beatfitapp) - ACQ rep_breath:session (partial)
+  12-01 10:48:48.550 - 10210 (com.kts.beatfitapp) - ACQ rep_breath:session (partial)
+  12-01 10:49:04.785 - 10210 (com.kts.beatfitapp) - REL rep_breath:session

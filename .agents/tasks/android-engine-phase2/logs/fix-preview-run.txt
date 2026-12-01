@@ -1,0 +1,74 @@
+--------- beginning of main
+12-01 10:53:50.363  6751  6751 D RepEngine: host attached; engine thread=rep_breath.engine
+12-01 10:53:50.371  6751  6765 D RepEngine: tts create
+12-01 10:53:50.373  6751  6751 E RepEngine: startForegroundService failed; running without service
+12-01 10:53:50.373  6751  6751 E RepEngine: android.app.ForegroundServiceStartNotAllowedException: startForegroundService() not allowed due to mAllowStartForeground false: service com.kts.beatfitapp/io.github.kimcookk.rep_breath.WorkoutService
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ForegroundServiceStartNotAllowedException$1.createFromParcel(ForegroundServiceStartNotAllowedException.java:54)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ForegroundServiceStartNotAllowedException$1.createFromParcel(ForegroundServiceStartNotAllowedException.java:50)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Parcel.readParcelableInternal(Parcel.java:5089)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Parcel.readParcelable(Parcel.java:5071)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Parcel.createExceptionOrNull(Parcel.java:3251)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Parcel.createException(Parcel.java:3240)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Parcel.readException(Parcel.java:3223)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Parcel.readException(Parcel.java:3165)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.IActivityManager$Stub$Proxy.startService(IActivityManager.java:6623)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ContextImpl.startServiceCommon(ContextImpl.java:2035)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ContextImpl.startForegroundService(ContextImpl.java:2000)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.content.ContextWrapper.startForegroundService(ContextWrapper.java:849)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at io.github.kimcookk.rep_breath.host.WorkoutController.start(WorkoutController.kt:14)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at io.github.kimcookk.rep_breath.DebugControlReceiver.onReceive(DebugControlReceiver.kt:23)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ActivityThread.handleReceiver(ActivityThread.java:5377)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ActivityThread.-$$Nest$mhandleReceiver(ActivityThread.java:0)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2695)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Handler.dispatchMessage(Handler.java:107)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Looper.loopOnce(Looper.java:257)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.os.Looper.loop(Looper.java:342)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at android.app.ActivityThread.main(ActivityThread.java:9634)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at java.lang.reflect.Method.invoke(Native Method)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:619)
+12-01 10:53:50.373  6751  6751 E RepEngine: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:929)
+12-01 10:53:51.112  6751  6765 D RepEngine: tts init status=0 koKR=1 setLanguage=1 engine=com.google.android.tts available=true
+12-01 10:53:51.132  6751  6765 W RepEngine: soundpool flutter lookup failed name=tick_active: java.lang.NullPointerException: Attempt to read from field 'java.lang.String io.flutter.embedding.engine.loader.FlutterApplicationInfo.flutterAssetsDir' on a null object reference in method 'java.lang.String io.flutter.embedding.engine.loader.FlutterLoader.fullAssetPathFrom(java.lang.String)'; using raw asset path
+12-01 10:53:51.133  6751  6765 D RepEngine: soundpool load name=tick_active path=openFd key=flutter_assets/assets/audio/rendered/tick_active.wav sampleId=1
+12-01 10:53:51.134  6751  6765 W RepEngine: soundpool flutter lookup failed name=tick_return: java.lang.NullPointerException: Attempt to read from field 'java.lang.String io.flutter.embedding.engine.loader.FlutterApplicationInfo.flutterAssetsDir' on a null object reference in method 'java.lang.String io.flutter.embedding.engine.loader.FlutterLoader.fullAssetPathFrom(java.lang.String)'; using raw asset path
+12-01 10:53:51.134  6751  6765 D RepEngine: soundpool load name=tick_return path=openFd key=flutter_assets/assets/audio/rendered/tick_return.wav sampleId=2
+12-01 10:53:51.134  6751  6765 W RepEngine: soundpool flutter lookup failed name=inhale: java.lang.NullPointerException: Attempt to read from field 'java.lang.String io.flutter.embedding.engine.loader.FlutterApplicationInfo.flutterAssetsDir' on a null object reference in method 'java.lang.String io.flutter.embedding.engine.loader.FlutterLoader.fullAssetPathFrom(java.lang.String)'; using raw asset path
+12-01 10:53:51.135  6751  6765 D RepEngine: soundpool load name=inhale path=openFd key=flutter_assets/assets/audio/rendered/inhale.wav sampleId=3
+12-01 10:53:51.135  6751  6765 W RepEngine: soundpool flutter lookup failed name=exhale: java.lang.NullPointerException: Attempt to read from field 'java.lang.String io.flutter.embedding.engine.loader.FlutterApplicationInfo.flutterAssetsDir' on a null object reference in method 'java.lang.String io.flutter.embedding.engine.loader.FlutterLoader.fullAssetPathFrom(java.lang.String)'; using raw asset path
+12-01 10:53:51.135  6751  6765 D RepEngine: soundpool load name=exhale path=openFd key=flutter_assets/assets/audio/rendered/exhale.wav sampleId=4
+12-01 10:53:51.140  6751  6765 D RepEngine: soundpool loaded name=tick_active sampleId=1 status=0
+12-01 10:53:51.142  6751  6765 D RepEngine: soundpool loaded name=tick_return sampleId=2 status=0
+12-01 10:53:51.143  6751  6765 D RepEngine: soundpool loaded name=inhale sampleId=3 status=0
+12-01 10:53:51.145  6751  6765 D RepEngine: soundpool loaded name=exhale sampleId=4 status=0
+12-01 10:53:51.169  6751  6765 D RepEngine: focus request result=0 (1=granted 0=failed 2=delayed)
+12-01 10:53:51.172  6751  6765 D RepEngine: session begin id=1 ttsReady=true koKR=true
+12-01 10:53:51.177  6751  6765 D RepEngine: snapshot state=firstPhase phase=올리기 beat=1/2 rep=0
+12-01 10:53:51.178  6751  6765 D RepEngine: soundpool play name=inhale stream=1
+12-01 10:53:51.178  6751  6765 D RepEngine: tick src=tick_active sched_ns=0 fire_ns=12146374560626 late_us=12146374560
+12-01 10:53:51.178  6751  6765 D RepEngine: soundpool play name=tick_active stream=2
+12-01 10:53:52.177  6751  6765 D RepEngine: timer sched_ns=12147372623282 fire_ns=12147373747501 late_us=1124
+12-01 10:53:52.178  6751  6765 D RepEngine: tick src=tick_active sched_ns=12147372623282 fire_ns=12147374851771 late_us=2228
+12-01 10:53:52.179  6751  6765 D RepEngine: soundpool play name=tick_active stream=3
+12-01 10:53:52.179  6751  6765 D RepEngine: snapshot state=firstPhase phase=올리기 beat=2/2 rep=0
+12-01 10:53:52.179  6751  6765 D RepEngine: timer sched_ns=12147372904688 fire_ns=12147375817084 late_us=2912
+12-01 10:53:53.178  6751  6765 D RepEngine: timer sched_ns=12148372623282 fire_ns=12148374000104 late_us=1376
+12-01 10:53:53.179  6751  6765 D RepEngine: snapshot state=secondPhase phase=내리기 beat=1/3 rep=0
+12-01 10:53:53.180  6751  6765 D RepEngine: soundpool play name=exhale stream=4
+12-01 10:53:53.180  6751  6765 D RepEngine: tick src=tick_return sched_ns=12148372623282 fire_ns=12148376682604 late_us=4059
+12-01 10:53:53.181  6751  6765 D RepEngine: soundpool play name=tick_return stream=5
+12-01 10:53:54.178  6751  6765 D RepEngine: timer sched_ns=12149372623282 fire_ns=12149374311823 late_us=1688
+12-01 10:53:54.179  6751  6765 D RepEngine: tick src=tick_return sched_ns=12149372623282 fire_ns=12149375142969 late_us=2519
+12-01 10:53:54.179  6751  6765 D RepEngine: soundpool play name=tick_return stream=6
+12-01 10:53:54.180  6751  6765 D RepEngine: snapshot state=secondPhase phase=내리기 beat=2/3 rep=0
+12-01 10:53:54.181  6751  6765 D RepEngine: timer sched_ns=12149375117656 fire_ns=12149377116927 late_us=1999
+12-01 10:53:55.178  6751  6765 D RepEngine: timer sched_ns=12150372623282 fire_ns=12150374763281 late_us=2139
+12-01 10:53:55.179  6751  6765 D RepEngine: tick src=tick_return sched_ns=12150372623282 fire_ns=12150375526458 late_us=2903
+12-01 10:53:55.180  6751  6765 D RepEngine: soundpool play name=tick_return stream=7
+12-01 10:53:55.181  6751  6765 D RepEngine: snapshot state=secondPhase phase=내리기 beat=3/3 rep=0
+12-01 10:53:55.182  6751  6765 D RepEngine: timer sched_ns=12150377275781 fire_ns=12150377962083 late_us=686
+12-01 10:53:56.178  6751  6765 D RepEngine: timer sched_ns=12151372623282 fire_ns=12151374722395 late_us=2099
+12-01 10:53:56.184  6751  6765 D RepEngine: snapshot state=stopped phase=null beat=0/0 rep=0
+12-01 10:53:56.190  6751  6765 D RepEngine: soundpool released
+12-01 10:53:56.190  6751  6765 D RepEngine: focus abandon
+12-01 10:53:56.195  6751  6765 D RepEngine: session released id=1
+12-01 10:54:02.547  6751  6765 D RepEngine: snapshot state=stopped phase= beat=null/null rep=0

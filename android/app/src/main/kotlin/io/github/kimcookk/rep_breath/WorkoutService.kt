@@ -33,9 +33,10 @@ class WorkoutService : Service() {
     private lateinit var factory: NotificationFactory
     private var mediaSession: SessionMediaSession? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var lastKey: String? = null // engine-thread only
+    private var lastKey: String? = null // main thread only
     private var finished = false
-    private val listener: (Map<String, Any?>) -> Unit = { snapshot -> onSnapshot(snapshot) }
+    // Engine thread -> main thread: all service state (notification, MediaSession, wake lock) lives on main.
+    private val listener: (Map<String, Any?>) -> Unit = { snapshot -> main.post { onSnapshot(snapshot) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -77,14 +78,14 @@ class WorkoutService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Engine thread. */
+    /** Main thread. */
     private fun onSnapshot(snapshot: Map<String, Any?>) {
+        if (finished) return
         val state = Snapshots.state(snapshot)
         val label = snapshot["currentPhaseLabel"] as? String ?: ""
         val reps = (snapshot["repCount"] as? Number)?.toInt() ?: 0
         if (Snapshots.isTerminal(state) || state == "idle") {
-            releaseWakeLock()
-            main.post { finish() }
+            finish()
             return
         }
         if (NotificationText.isActive(state)) acquireWakeLock() else releaseWakeLock()

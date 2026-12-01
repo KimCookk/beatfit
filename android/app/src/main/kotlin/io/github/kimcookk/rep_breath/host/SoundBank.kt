@@ -42,6 +42,9 @@ class SoundBank(private val context: Context) : TickPlayer, CuePlayer {
         for (name in SoundKeyMap.allNames) load(name)
     }
 
+    /** True once every clip is playable (SoundPool status 0, or an AudioTrack fallback). */
+    val allLoaded: Boolean get() = SoundKeyMap.allNames.all { it in ready || tracks.containsKey(it) }
+
     private fun lookupKey(name: String): String =
         try {
             FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(SoundKeyMap.assetPath(name))
