@@ -1,0 +1,15 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    "API 31 call with minSdk 26 (confirmed, blocking): NotificationFactory.build calls Notification.Builder.setForegroundServiceBehavior (API 31); lintDebug reports NewApi error at NotificationFactory.kt:46. Service start crashes with NoSuchMethodError on Android 8-11 before startForeground. Guard with SDK_INT >= S.",
+    "Idle release races a waiting start (likely, non-blocking): idleRelease is cancelled only after the TTS wait, so voice.shutdown() can run mid-wait and the start ends in a false Korean-voice error after 5 s. Cancel it at the top of beginOnEngine and call ensureCreated on every poll.",
+    "Countdown/rep-count TTS callbacks not generation-guarded (possible, low): a stale ERROR_SERVICE for cd-/rc- ids can fail the current session and discard its TTS. Encode the generation in those ids.",
+    "TTS init callback has no instance identity (possible, low): a late init from a discarded instance can mark a new instance ready.",
+    "Start lost if the Activity dies during the permission dialog (possible, low): pendingStart lives in MainActivity after Dart already got success.",
+    "RepLog builds strings in release (confirmed, low): messages are evaluated before the ENGINE_LOG check on the engine thread, and the first tick of each session logs sched_ns=0 with a bogus late_us. Make RepLog inline with a lambda and skip the lateness line when currentSchedNs == 0.",
+    "Post-fix evidence is thin (confirmed): jitter and locked tick continuity come from pre-fix builds of different lengths (6.6 vs 3.9 min); the post-fix locked check is 3 dumpsys samples over 3.4 min with no tick log, and its focus lines are event-log history, not the focus stack.",
+    "Device re-check not performed (confirmed): R5CRA0NPQSJ was absent from adb devices on every attempt, so start, FGS type mediaPlayback and clean stop were NOT RUN in this pass.",
+    "Untested production paths (confirmed): no test or device run for EngineHost ordering, VoiceGuide filtering, TTS failure, real focus loss, noisy route or Activity re-attach; verification.md claims 3 PendingIntents defined but each notification build creates only 2."
+  ],
+  "reviewDoc": "/Users/kts/Desktop/TigerCompany/Project/rep_breath/.agents/tasks/android-engine-phase2/review.md"
+}
