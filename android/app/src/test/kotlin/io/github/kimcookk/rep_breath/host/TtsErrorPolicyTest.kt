@@ -47,8 +47,9 @@ class TtsErrorPolicyTest {
     @Test fun generationIsParsedFromReminderAndGapIds() {
         assertEquals(7L, TtsErrorPolicy.generationOf("rem-7-2"))
         assertEquals(12L, TtsErrorPolicy.generationOf("gap-12-1"))
-        assertEquals(null, TtsErrorPolicy.generationOf("cd-5"))
-        assertEquals(null, TtsErrorPolicy.generationOf("rc-9"))
+        assertEquals(5L, TtsErrorPolicy.generationOf("cd-5-3"))
+        assertEquals(9L, TtsErrorPolicy.generationOf("rc-9-14"))
+        assertEquals(null, TtsErrorPolicy.generationOf("other-1-1"))
         assertEquals(null, TtsErrorPolicy.generationOf("rem-x-1"))
     }
 }

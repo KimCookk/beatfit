@@ -50,11 +50,14 @@ class VoiceGuide(
         initDone = false
         koreanAvailable = false
         RepLog.d { "tts create" }
-        tts = TextToSpeech(context) { status -> engineHandler.post { onInit(status) } }
+        lateinit var created: TextToSpeech
+        // The callback is re-posted to the engine thread, which is where `created` is assigned, so it is set by then.
+        created = TextToSpeech(context) { status -> engineHandler.post { onInit(created, status) } }
+        tts = created
     }
 
-    private fun onInit(status: Int) {
-        val t = tts ?: return
+    private fun onInit(t: TextToSpeech, status: Int) {
+        if (t !== tts) return // callback of an instance that was already discarded
         if (status != TextToSpeech.SUCCESS) {
             RepLog.e { "tts init status=$status (failed)" }
             koreanAvailable = false
@@ -144,7 +147,7 @@ class VoiceGuide(
     private fun speakFlush(text: String, prefix: String) {
         if (text.isEmpty()) return
         val t = tts?.takeIf { initDone } ?: return
-        val id = "$prefix-${++seq}"
+        val id = "$prefix-$generation-${++seq}"
         val r = t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
         RepLog.d { "tts speak id=$id text=$text result=$r" }
         if (r == TextToSpeech.ERROR) failAsync(TtsErrorPolicy.ENGINE_RESET_MESSAGE, "speak returned ERROR")

@@ -15,9 +15,10 @@ import io.github.kimcookk.rep_breath.host.WorkoutController
  */
 class MainActivity : FlutterActivity() {
     private var sink: EventChannel.EventSink? = null
-    private var pendingStart: Map<String, Any?>? = null
 
     private companion object {
+        /** Process-wide, so a start waiting on the permission dialog survives an Activity recreation. */
+        @Volatile var pendingStart: Map<String, Any?>? = null
         const val REQ_NOTIFICATIONS = 4001
         const val PREFS = "rep_breath_runtime"
         const val KEY_ASKED = "notificationPermissionAsked"

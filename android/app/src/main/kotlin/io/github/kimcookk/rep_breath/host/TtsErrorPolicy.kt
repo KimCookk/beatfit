@@ -2,6 +2,8 @@ package io.github.kimcookk.rep_breath.host
 
 /** Pure decisions about TextToSpeech errors and readiness. Error codes are the `TextToSpeech.ERROR_*` values. */
 object TtsErrorPolicy {
+    private val PREFIXES = listOf("rem-", "gap-", "cd-", "rc-")
+
     /** Same Korean text iOS shows for `mediaServicesWereReset`. */
     const val ENGINE_RESET_MESSAGE = "오디오 연결이 초기화됐어요. 다시 시작해주세요."
 
@@ -36,9 +38,9 @@ object TtsErrorPolicy {
     fun acceptsCallback(callbackGeneration: Long, currentGeneration: Long): Boolean =
         callbackGeneration == currentGeneration
 
-    /** Generation encoded in `rem-<gen>-<i>` / `gap-<gen>-<i>` utterance ids; null for other ids (cd-, rc-). */
+    /** Generation encoded in `rem-`, `gap-`, `cd-` and `rc-` utterance ids (`<prefix>-<gen>-<i>`); null for other ids. */
     fun generationOf(id: String): Long? {
-        if (!id.startsWith("rem-") && !id.startsWith("gap-")) return null
+        if (PREFIXES.none { id.startsWith(it) }) return null
         return id.split('-').getOrNull(1)?.toLongOrNull()
     }
 }
